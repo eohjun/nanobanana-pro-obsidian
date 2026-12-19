@@ -46,7 +46,8 @@ export class NanoBananaSettingTab extends PluginSettingTab {
           new Notice('Testing API key...');
           try {
             const response = await requestUrl({
-              url: `https://generativelanguage.googleapis.com/v1beta/models?key=${this.plugin.settings.googleApiKey}`,
+              url: `https://generativelanguage.googleapis.com/v1beta/models`,
+              headers: { 'x-goog-api-key': this.plugin.settings.googleApiKey },
               method: 'GET'
             });
             if (response.status === 200) {
@@ -138,28 +139,22 @@ export class NanoBananaSettingTab extends PluginSettingTab {
           }
           new Notice('Testing API key...');
           try {
-            await requestUrl({
-              url: 'https://api.anthropic.com/v1/messages',
-              method: 'POST',
+            const response = await requestUrl({
+              url: 'https://api.anthropic.com/v1/models',
+              method: 'GET',
               headers: {
-                'Content-Type': 'application/json',
                 'x-api-key': this.plugin.settings.anthropicApiKey,
                 'anthropic-version': '2023-06-01'
-              },
-              body: JSON.stringify({
-                model: 'claude-sonnet-4-5-20250929',
-                max_tokens: 1,
-                messages: [{ role: 'user', content: 'Hi' }]
-              })
+              }
             });
+            if (response.status !== 200 || !Array.isArray(response.json?.data)) {
+              throw new Error('Could not verify the Anthropic key.');
+            }
             new Notice('Anthropic API key is valid!');
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
             if (msg.includes('401') || msg.includes('403')) {
               new Notice('Invalid API key. Please check and try again.');
-            } else if (msg.includes('400') || msg.includes('200') || msg.includes('529')) {
-              // 400 can mean invalid model but key is valid; 529 = overloaded but key works
-              new Notice('Anthropic API key is valid!');
             } else {
               new Notice(`Connection error: ${msg}`);
             }
@@ -196,7 +191,7 @@ export class NanoBananaSettingTab extends PluginSettingTab {
           new Notice('Testing API key...');
           try {
             const response = await requestUrl({
-              url: 'https://api.x.ai/v1/models',
+              url: 'https://api.grok.com/v1/models',
               method: 'GET',
               headers: { 'Authorization': `Bearer ${this.plugin.settings.xaiApiKey}` }
             });
@@ -240,7 +235,9 @@ export class NanoBananaSettingTab extends PluginSettingTab {
     const providerConfig = PROVIDER_CONFIGS[this.plugin.settings.selectedProvider];
     new Setting(containerEl)
       .setName('Prompt model')
-      .setDesc(`Model to use for prompt generation. Suggestions: ${providerConfig.models.join(', ')}`)
+      .setDesc(this.plugin.settings.selectedProvider === 'xai'
+        ? 'Grok Fast retired. Check pricing and explicitly enter a model such as grok-4.7.'
+        : `Model to use for prompt generation. Suggestions: ${providerConfig.models.join(', ')}`)
       .addText(text => text
         .setPlaceholder(providerConfig.defaultModel)
         .setValue(this.plugin.settings.promptModel)
@@ -257,7 +254,7 @@ export class NanoBananaSettingTab extends PluginSettingTab {
       .setName('Image model')
       .setDesc('Google Gemini model for image generation. Must support image output.')
       .addText(text => text
-        .setPlaceholder('gemini-3-pro-image-preview')
+        .setPlaceholder('gemini-3-pro-image')
         .setValue(this.plugin.settings.imageModel)
         .onChange(async (value) => {
           this.plugin.settings.imageModel = value;
@@ -391,19 +388,6 @@ export class NanoBananaSettingTab extends PluginSettingTab {
         .setValue(this.plugin.settings.attachmentFolder)
         .onChange(async (value) => {
           this.plugin.settings.attachmentFolder = value || '999-Attachments';
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName('Auto-retry count')
-      .setDesc('Number of automatic retries on transient failures (0-5).')
-      .addSlider(slider => slider
-        .setLimits(0, 5, 1)
-        .setValue(this.plugin.settings.autoRetryCount)
-        .setDynamicTooltip()
-        .onChange(async (value) => {
-          this.plugin.settings.autoRetryCount = value;
           await this.plugin.saveSettings();
         })
       );

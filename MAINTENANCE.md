@@ -1,0 +1,63 @@
+# Poster generation and saved settings
+
+Keep the Pro tier and the selected image size. Google lists the stable
+[Gemini 3 Pro Image](https://ai.google.dev/gemini-api/docs/models/gemini-3-pro-image)
+as the preview replacement ($0.134 at 1K/2K and $0.24 at 4K per image).
+The [REST image guide](https://ai.google.dev/gemini-api/docs/generate-content/image-generation)
+supports generateContent with imageConfig. Scan all parts for visible
+inline image data in either naming style.
+
+For prompt generation, migrate known IDs only within their provider.
+Google 1.5 and 2.0 suggestions require manual replacement. Use
+[Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+($0.10/$0.50) for 4o, 4o mini and 3.5 Turbo, and
+[Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
+($1/$5 standard) for [4 Turbo](https://developers.openai.com/api/docs/models/gpt-4-turbo).
+Sonnet 4 and 3.5 move to Sonnet 5.5. Haiku 3 moves to Haiku 5.5
+($0.10/$0.50 up to 100K input tokens). Cap Luna input at 260000
+UTF-8 bytes and Haiku at 95000 including the system prompt.
+
+Generation locks before reading a note. Retry is manual even if an old
+autoRetryCount is stored. Regeneration pairs the approved prompt with its
+source note. Drive scope, storage choice and local fallback remain intact.
+Verified with npm ci --ignore-scripts, npm run build, npm run lint and
+node regression.mjs against the production bundle with mocked host and HTTP.
+
+## Provider evidence and limits
+
+Checked 2026-12-19 against official documentation. Prices below are standard
+USD per million text input/output tokens unless indicated. They do not
+predict an invoice. Tokenization, actual output length, account terms and
+future vendor prices can vary. No model discovery runs at startup.
+
+- [Google retirement schedule](https://ai.google.dev/gemini-api/docs/deprecations)
+  redirects 2.5 Flash to [3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
+  ($0.30/$2.50). Use that stable ID directly, send x-goog-api-key and
+  [omit deprecated sampling options](https://aistudio.google.com/docs/whats-new-gemini-3.6).
+  The 2.5 Pro redirect has [changing prices](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash)
+  and requires manual reselection.
+- [Claude IDs](https://platform.claude.com/docs/en/about-claude/models/overview)
+  and [pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+  put Sonnet 5.5 at $2/$10 vs $3/$15 for Sonnet 4 and 4.5.
+  Its newer tokenizer can produce more tokens. Use [low effort and between_tools](https://platform.claude.com/docs/en/build-with-claude/effort)
+  for text without up-front thinking. Only visible output is used.
+- [OpenAI migration dates](https://developers.openai.com/api/docs/deprecations),
+  [rates](https://developers.openai.com/api/docs/pricing) and
+  [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
+  GPT-6 requests use max_completion_tokens with reasoning_effort none.
+  Conservative UTF-8 byte checks on affected defaults leave headroom
+  below long-context rates and can reject some shorter token sequences.
+- [Grok Fast retirement](https://docs.grok.com/developers/migration/may-15-retirement)
+  redirects old IDs at different rates. Keep the stored ID but block Fast
+  before transport. No automatic upgrade to [Grok 4.7](https://docs.grok.com/developers/models)
+  ($2/$6). Explicit selections use the [documented Grok endpoint](https://docs.grok.com/developers/rest-api-reference/inference).
+  Changing a model manually requires reviewing its availability and price.
+
+## Build verification
+
+2026-12-19, Node 22.22.3. Public npm registry metadata and packages only.
+Direct versions are pinned. TypeScript 6.0.3 matches typescript-eslint 8.76.0
+(peer range below 6.1), with bundler resolution and explicit Node 22 types.
+The existing noImplicitAny and strictNullChecks checks remain enabled.
+The build targets CommonJS ES2018 with Obsidian and Electron external.
+No live host, credentials, external service, installation or release was tested.

@@ -1,6 +1,7 @@
 import { requestUrl } from 'obsidian';
 import {
   AIProvider,
+  GeminiPart,
   PromptGenerationResult,
   GenerationError,
   GenerationErrorClass,
@@ -81,6 +82,9 @@ export class PromptService {
   }
 
   private async callOpenAI(model: string, apiKey: string, content: string): Promise<string> {
+    if (model === 'gpt-6-luna' && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 260000) {
+      throw this.createError('GENERATION_FAILED', 'Shorten this note to avoid long-context pricing.');
+    }
     let response;
     try {
       response = await this.withTimeout(requestUrl({
@@ -96,8 +100,9 @@ export class PromptService {
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
           ],
-          max_tokens: 1000,
-          temperature: 0.7
+          ...(/^gpt-[56](?:[.-]|$)/.test(model)
+            ? { max_completion_tokens: 1000, ...(/^gpt-6/.test(model) && { reasoning_effort: 'none' }) }
+            : { max_tokens: 1000, temperature: 0.7 })
         })
       }));
     } catch (reqError: unknown) {
@@ -121,7 +126,10 @@ export class PromptService {
   }
 
   private async callGoogle(model: string, apiKey: string, content: string): Promise<string> {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    if (['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-pro'].includes(model.trim())) {
+      throw this.createError('GENERATION_FAILED', 'Legacy Gemini model. Review current pricing and choose a replacement in settings.');
+    }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
     let response;
     try {
@@ -129,6 +137,7 @@ export class PromptService {
         url,
         method: 'POST',
         headers: {
+          'x-goog-api-key': apiKey,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -143,7 +152,7 @@ export class PromptService {
             }]
           }],
           generationConfig: {
-            temperature: 0.7,
+            ...(!model.startsWith('gemini-3') && { temperature: 0.7 }),
             maxOutputTokens: 8192
           },
           safetySettings: [
@@ -168,25 +177,16 @@ export class PromptService {
 
     const data = response.json;
 
-    // Debug: check if prompt was generated properly
-    const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-
-    if (!generatedText) {
-      console.error('Gemini API response:', JSON.stringify(data, null, 2));
-
-      // Check for safety ratings in the response
-      const safetyRatings = data.candidates?.[0]?.safetyRatings;
-      if (safetyRatings) {
-        console.error('Safety Ratings:', JSON.stringify(safetyRatings, null, 2));
-      }
-
-      throw this.createError('GENERATION_FAILED', 'Gemini API returned empty response. Check console for details.');
-    }
-
+    const parts: GeminiPart[] = data.candidates?.[0]?.content?.parts ?? [];
+    const generatedText = parts.filter(part => !part.thought).map(part => part.text).join('').trim();
+    if (!generatedText) throw this.createError('GENERATION_FAILED', 'Gemini returned no visible text.');
     return generatedText;
   }
 
   private async callAnthropic(model: string, apiKey: string, content: string): Promise<string> {
+    if (model === 'claude-haiku-5-5' && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 95000) {
+      throw this.createError('GENERATION_FAILED', 'Shorten this note to avoid long-context pricing.');
+    }
     let response;
     try {
       response = await this.withTimeout(requestUrl({
@@ -200,6 +200,8 @@ export class PromptService {
         body: JSON.stringify({
           model: model,
           max_tokens: 1000,
+          ...(model === 'claude-sonnet-5-5' && { thinking: { type: 'between_tools' }, output_config: { effort: 'low' } }),
+          ...(model === 'claude-haiku-5-5' && { thinking: { type: 'disabled' } }),
           system: SYSTEM_PROMPT,
           messages: [
             { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
@@ -219,55 +221,33 @@ export class PromptService {
     }
 
     const data = response.json;
-    return data.content?.[0]?.text?.trim() || '';
+    const blocks: { type: string; text?: string }[] = data.content ?? [];
+    const text = blocks.filter(block => block.type === 'text').map(block => block.text).join('').trim();
+    if (!text) throw this.createError('GENERATION_FAILED', 'Claude returned no visible text.');
+    return text;
   }
 
   private async callXAI(model: string, apiKey: string, content: string): Promise<string> {
-    // Debug: Log what we're sending
-    console.debug('[xAI Debug] Model:', model);
-    console.debug('[xAI Debug] Content length:', content.length);
-    console.debug('[xAI Debug] System prompt length:', SYSTEM_PROMPT.length);
-
-    try {
-      const response = await this.withTimeout(requestUrl({
-        url: 'https://api.x.ai/v1/chat/completions',
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
-          ],
-          temperature: 0.7
-        })
-      }));
-
-      console.debug('[xAI Debug] Response status:', response.status);
-
-      if (response.status !== 200) {
-        console.error('[xAI Debug] Error response:', response.text);
-        throw this.handleHttpError(response.status, response.text, 'xai');
-      }
-
-      const data = response.json;
-      console.debug('[xAI Debug] Success! Response received');
-      const result = data.choices?.[0]?.message?.content?.trim() || '';
-      if (!result) {
-        throw this.createError('GENERATION_FAILED', 'xAI returned empty response');
-      }
-      return result;
-    } catch (error) {
-      // Log the FULL error before any processing
-      console.error('[xAI Debug] FULL ERROR:', error);
-      console.error('[xAI Debug] Error type:', typeof error);
-      console.error('[xAI Debug] Error message:', error instanceof Error ? error.message : String(error));
-      console.error('[xAI Debug] Error stack:', error instanceof Error ? error.stack : 'no stack');
-      throw error;
+    if (!model.trim() || /^grok-(?:4-(?:1-)?fast|beta|2-latest)/i.test(model.trim())) {
+      throw this.createError('GENERATION_FAILED', 'Grok Fast retired. Review pricing and enter a current model in settings.');
     }
+    const response = await this.withTimeout(requestUrl({
+      url: PROVIDER_CONFIGS.xai.endpoint,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
+        ],
+        max_tokens: 1000
+      })
+    }));
+    if (response.status !== 200) throw this.handleHttpError(response.status, response.text, 'xai');
+    const result = response.json.choices?.[0]?.message?.content?.trim();
+    if (!result) throw this.createError('GENERATION_FAILED', 'xAI returned empty response');
+    return result;
   }
 
   private handleHttpError(status: number, responseText: string, provider: AIProvider): GenerationErrorClass {
@@ -284,7 +264,7 @@ export class PromptService {
       return this.createError('RATE_LIMIT', 'API rate limit exceeded. Please wait a few minutes and try again.', false);
     }
     if (status >= 500) {
-      return this.createError('NETWORK_ERROR', 'Server error. Please try again later.', true);
+      return this.createError('NETWORK_ERROR', 'Server error. Please try again later.');
     }
     return this.createError('GENERATION_FAILED', `API error: ${responseText}`);
   }
@@ -309,7 +289,7 @@ export class PromptService {
     }
 
     if (errorMessage.includes('net::') || errorMessage.includes('network')) {
-      return this.createError('NETWORK_ERROR', 'Network connection error. Check your internet connection.', true);
+      return this.createError('NETWORK_ERROR', 'Network connection error. Check your internet connection.');
     }
 
     return this.createError('GENERATION_FAILED', `${PROVIDER_CONFIGS[provider].name} error: ${errorMessage}`);

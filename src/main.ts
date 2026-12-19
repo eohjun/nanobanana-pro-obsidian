@@ -1,6 +1,6 @@
 import { Plugin, MarkdownView, Notice, TFile } from 'obsidian';
 import { NanoBananaSettings, GenerationError, GenerationErrorClass, ProgressState, CartoonCuts, DriveUploadResult } from './types';
-import { DEFAULT_SETTINGS } from './settingsData';
+import { loadModelSettings } from './settingsData';
 import { NanoBananaSettingTab } from './settings';
 import { PromptService } from './services/promptService';
 import { ImageService } from './services/imageService';
@@ -83,7 +83,7 @@ export default class NanoBananaPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.settings = loadModelSettings(await this.loadData());
   }
 
   async saveSettings() {
@@ -93,12 +93,25 @@ export default class NanoBananaPlugin extends Plugin {
   /**
    * Main generation flow
    */
-  async generatePoster(): Promise<void> {
+  private async runGeneration(operation: () => Promise<void>): Promise<void> {
     if (this.isGenerating) {
       new Notice('Generation already in progress');
       return;
     }
 
+    this.isGenerating = true;
+    try {
+      await operation();
+    } finally {
+      this.isGenerating = false;
+    }
+  }
+
+  async generatePoster(): Promise<void> {
+    return this.runGeneration(() => this.createPoster());
+  }
+
+  private async createPoster(): Promise<void> {
     const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!activeView || !activeView.file) {
       new Notice('Please open a note first');
@@ -113,6 +126,7 @@ export default class NanoBananaPlugin extends Plugin {
       return;
     }
 
+    const { selectedProvider, promptModel } = this.settings;
     // Get API key for selected provider (needed for prompt generation)
     const providerKey = this.getProviderApiKey();
     if (!providerKey) {
@@ -137,9 +151,6 @@ export default class NanoBananaPlugin extends Plugin {
     const selectedSize = quickOptions.imageSize;
     const selectedCartoonCuts = this.getCartoonCutsNumber(quickOptions.cartoonCuts, quickOptions.customCartoonCuts);
 
-    this.isGenerating = true;
-    this.lastNoteFile = noteFile;
-
     let progressModal: ProgressModal | null = null;
 
     try {
@@ -161,17 +172,14 @@ export default class NanoBananaPlugin extends Plugin {
           message: this.getProgressMessage('generating-prompt')
         });
 
-        const promptResult = await this.executeWithRetry(async () => {
-          return await this.promptService.generatePrompt(
-            noteContent,
-            this.settings.selectedProvider,
-            this.settings.promptModel,
-            providerKey
-          );
-        });
+        const promptResult = await this.promptService.generatePrompt(
+          noteContent,
+          selectedProvider,
+          promptModel,
+          providerKey
+        );
 
         let finalPrompt = promptResult.prompt;
-        this.lastPrompt = finalPrompt;
 
         // Add custom prefix if configured
         if (this.settings.customPromptPrefix) {
@@ -188,7 +196,6 @@ export default class NanoBananaPlugin extends Plugin {
           const previewResult = await this.showPreviewModal(finalPrompt);
 
           if (!previewResult.confirmed) {
-            this.isGenerating = false;
             return;
           }
 
@@ -206,6 +213,9 @@ export default class NanoBananaPlugin extends Plugin {
           }
         }
 
+        this.lastNoteFile = noteFile;
+        this.lastPrompt = finalPrompt;
+
         // Step 3: Generate image with selected options
         this.updateProgress(progressModal, {
           step: 'generating-image',
@@ -213,17 +223,15 @@ export default class NanoBananaPlugin extends Plugin {
           message: this.getProgressMessage('generating-image')
         });
 
-        const imageResult = await this.executeWithRetry(async () => {
-          return await this.imageService.generateImage(
-            finalPrompt,
-            this.settings.googleApiKey,
-            this.settings.imageModel,
-            selectedStyle,
-            this.settings.preferredLanguage,
-            selectedSize,
-            selectedCartoonCuts
-          );
-        });
+        const imageResult = await this.imageService.generateImage(
+          finalPrompt,
+          this.settings.googleApiKey,
+          this.settings.imageModel,
+          selectedStyle,
+          this.settings.preferredLanguage,
+          selectedSize,
+          selectedCartoonCuts
+        );
 
         // Step 4: Save image
         this.updateProgress(progressModal, {
@@ -302,8 +310,6 @@ export default class NanoBananaPlugin extends Plugin {
       } else if (typeof error === 'object' && error !== null) {
         console.error('Error details:', JSON.stringify(error, null, 2));
       }
-    } finally {
-      this.isGenerating = false;
     }
   }
 
@@ -311,13 +317,18 @@ export default class NanoBananaPlugin extends Plugin {
    * Generate prompt only and copy to clipboard
    */
   async generatePromptOnly() {
+    return this.runGeneration(() => this.copyPrompt());
+  }
+
+  private async copyPrompt() {
     const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!activeView || !activeView.file) {
       new Notice('Please open a note first');
       return;
     }
 
-    const noteContent = await this.app.vault.read(activeView.file);
+    const noteFile = activeView.file;
+    const noteContent = await this.app.vault.read(noteFile);
 
     if (!noteContent.trim()) {
       new Notice('Note is empty');
@@ -342,6 +353,7 @@ export default class NanoBananaPlugin extends Plugin {
 
       await navigator.clipboard.writeText(result.prompt);
       this.lastPrompt = result.prompt;
+      this.lastNoteFile = noteFile;
 
       new Notice('✅ prompt copied to clipboard!');
     } catch (error) {
@@ -393,17 +405,15 @@ export default class NanoBananaPlugin extends Plugin {
         message: this.getProgressMessage('generating-image')
       });
 
-      const imageResult = await this.executeWithRetry(async () => {
-        return await this.imageService.generateImage(
-          this.lastPrompt,
-          this.settings.googleApiKey,
-          this.settings.imageModel,
-          this.settings.imageStyle,
-          this.settings.preferredLanguage,
-          this.settings.imageSize,
-          this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
-        );
-      });
+      const imageResult = await this.imageService.generateImage(
+        this.lastPrompt,
+        this.settings.googleApiKey,
+        this.settings.imageModel,
+        this.settings.imageStyle,
+        this.settings.preferredLanguage,
+        this.settings.imageSize,
+        this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
+      );
 
       this.updateProgress(progressModal, {
         step: 'saving',
@@ -507,34 +517,6 @@ export default class NanoBananaPlugin extends Plugin {
       return customCuts;
     }
     return parseInt(cartoonCuts);
-  }
-
-  /**
-   * Execute operation with auto-retry
-   */
-  private async executeWithRetry<T>(
-    operation: () => Promise<T>
-  ): Promise<T> {
-    let lastError: Error | null = null;
-
-    for (let attempt = 0; attempt <= this.settings.autoRetryCount; attempt++) {
-      try {
-        return await operation();
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-
-        const retryable = error instanceof GenerationErrorClass && error.retryable;
-        if (!retryable || attempt === this.settings.autoRetryCount) {
-          throw lastError;
-        }
-
-        // Exponential backoff
-        const delay = Math.pow(2, attempt) * 1000;
-        await this.sleep(delay);
-      }
-    }
-
-    throw lastError ?? new Error('Operation failed with no error details');
   }
 
   /**
@@ -647,12 +629,5 @@ export default class NanoBananaPlugin extends Plugin {
 
     const lang = this.settings.preferredLanguage || 'en';
     return messages[step]?.[lang] ?? messages[step]?.['en'] ?? step;
-  }
-
-  /**
-   * Sleep utility
-   */
-  private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
   }
 }

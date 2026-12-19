@@ -61,9 +61,9 @@ export class ImageService {
       // Format the prompt with style and language
       const fullPrompt = IMAGE_GENERATION_PROMPT_TEMPLATE
         .replace('{style}', styleDescription)
-        .replace('{prompt}', prompt) + '\n\n' + languageInstructions[preferredLanguage];
+        .replace('{prompt}', () => prompt) + '\n\n' + languageInstructions[preferredLanguage];
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
       let response;
       try {
@@ -71,6 +71,7 @@ export class ImageService {
           url,
           method: 'POST',
           headers: {
+            'x-goog-api-key': apiKey,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
@@ -142,22 +143,12 @@ export class ImageService {
         return null;
       }
 
-      // Look for inline_data (image) in parts
       for (const part of content.parts) {
-        if (part.inline_data) {
-          return {
-            data: part.inline_data.data,
-            mimeType: part.inline_data.mime_type || 'image/png'
-          };
-        }
-      }
-
-      // Check for image in different response format
-      if (content.parts[0]?.inlineData) {
-        return {
-          data: content.parts[0].inlineData.data,
-          mimeType: content.parts[0].inlineData.mimeType || 'image/png'
-        };
+        if (part.thought) continue;
+        const image = part.inlineData ?? part.inline_data;
+        if (typeof image?.data !== 'string' || !image.data.trim()) continue;
+        const mimeType = image.mimeType ?? image.mime_type ?? 'image/png';
+        if (mimeType.startsWith('image/')) return { data: image.data, mimeType };
       }
 
       return null;
@@ -172,7 +163,7 @@ export class ImageService {
       return this.createError('INVALID_API_KEY', 'Invalid Google API key');
     }
     if (status === 429) {
-      return this.createError('RATE_LIMIT', 'API rate limit exceeded. Please wait and try again.', true);
+      return this.createError('RATE_LIMIT', 'API rate limit exceeded. Please wait and try again.');
     }
     if (status === 400) {
       // Check for invalid API key (Google returns 400 for revoked/invalid keys)
@@ -186,7 +177,7 @@ export class ImageService {
       return this.createError('GENERATION_FAILED', `Bad request: ${responseText}`);
     }
     if (status >= 500) {
-      return this.createError('NETWORK_ERROR', 'Server error. Please try again later.', true);
+      return this.createError('NETWORK_ERROR', 'Server error. Please try again later.');
     }
     return this.createError('GENERATION_FAILED', `API error (${status}): ${responseText}`);
   }
@@ -205,7 +196,7 @@ export class ImageService {
     }
 
     if (errorMessage.includes('net::') || errorMessage.includes('network')) {
-      return this.createError('NETWORK_ERROR', 'Network connection error. Check your internet connection.', true);
+      return this.createError('NETWORK_ERROR', 'Network connection error. Check your internet connection.');
     }
 
     return this.createError('GENERATION_FAILED', `Image generation error: ${errorMessage}`);

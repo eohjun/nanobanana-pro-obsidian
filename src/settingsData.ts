@@ -1,4 +1,4 @@
-import { NanoBananaSettings } from './types';
+import { NanoBananaSettings, PROVIDER_CONFIGS } from './types';
 
 export const DEFAULT_SETTINGS: NanoBananaSettings = {
   // API Keys
@@ -9,10 +9,10 @@ export const DEFAULT_SETTINGS: NanoBananaSettings = {
 
   // Prompt Generation
   selectedProvider: 'google',
-  promptModel: 'gemini-2.5-flash',
+  promptModel: PROVIDER_CONFIGS.google.defaultModel,
 
   // Image Generation
-  imageModel: 'gemini-3-pro-image-preview',
+  imageModel: 'gemini-3-pro-image',
   imageStyle: 'infographic',
   imageSize: '4K',
   preferredLanguage: 'ko',
@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS: NanoBananaSettings = {
   // UX Settings
   showPreviewBeforeGeneration: true,
   attachmentFolder: '999-Attachments',
-  autoRetryCount: 2,
+  autoRetryCount: 0,
   showProgressModal: true,
 
   // Advanced
@@ -81,3 +81,26 @@ Design requirements:
 - Include visual representations of data/concepts where applicable
 - Make it suitable for educational/professional use
 - Ensure high contrast for readability`;
+
+// Only replace known provider-specific IDs. Keep custom values and unrelated settings intact.
+export function loadModelSettings(saved: Partial<NanoBananaSettings> | null): NanoBananaSettings {
+  const settings = { ...DEFAULT_SETTINGS, ...saved };
+  const provider = settings.selectedProvider;
+  const defaults = PROVIDER_CONFIGS[provider];
+  if (!saved?.promptModel ||
+      (provider === 'google' && saved.promptModel === 'gemini-2.5-flash') ||
+      (provider === 'openai' && ['gpt-4o', 'gpt-4o-mini', 'gpt-3.5-turbo'].includes(saved.promptModel)) ||
+      (provider === 'anthropic' && ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022'].includes(saved.promptModel))) {
+    settings.promptModel = defaults.defaultModel;
+  }
+  if (provider === 'openai' && saved?.promptModel === 'gpt-4-turbo') {
+    settings.promptModel = 'gpt-6.1-terra';
+  }
+  if (provider === 'anthropic' && saved?.promptModel === 'claude-3-haiku-20240307') {
+    settings.promptModel = 'claude-haiku-5-5';
+  }
+  if (!saved?.imageModel || saved.imageModel === 'gemini-3-pro-image-preview') {
+    settings.imageModel = DEFAULT_SETTINGS.imageModel;
+  }
+  return settings;
+}

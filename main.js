@@ -53,26 +53,26 @@ var PROVIDER_CONFIGS = {
   openai: {
     name: "OpenAI",
     endpoint: "https://api.openai.com/v1/chat/completions",
-    defaultModel: "gpt-4o",
-    models: ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"]
+    defaultModel: "gpt-6-luna",
+    models: ["gpt-6-luna", "gpt-6.1-terra"]
   },
   google: {
     name: "Google Gemini",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
-    defaultModel: "gemini-2.5-flash",
-    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash"]
+    defaultModel: "gemini-3.5-flash-lite",
+    models: ["gemini-3.5-flash-lite"]
   },
   anthropic: {
     name: "Anthropic",
     endpoint: "https://api.anthropic.com/v1/messages",
-    defaultModel: "claude-sonnet-4-20250514",
-    models: ["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022", "claude-3-haiku-20240307"]
+    defaultModel: "claude-sonnet-5-5",
+    models: ["claude-sonnet-5-5", "claude-haiku-5-5"]
   },
   xai: {
     name: "xAI",
-    endpoint: "https://api.x.ai/v1/chat/completions",
-    defaultModel: "grok-4-1-fast",
-    models: ["grok-4-1-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning", "grok-beta", "grok-2-latest"]
+    endpoint: "https://api.grok.com/v1/chat/completions",
+    defaultModel: "",
+    models: ["grok-4.7"]
   }
 };
 var IMAGE_STYLES = {
@@ -93,9 +93,9 @@ var DEFAULT_SETTINGS = {
   xaiApiKey: "",
   // Prompt Generation
   selectedProvider: "google",
-  promptModel: "gemini-2.5-flash",
+  promptModel: PROVIDER_CONFIGS.google.defaultModel,
   // Image Generation
-  imageModel: "gemini-3-pro-image-preview",
+  imageModel: "gemini-3-pro-image",
   imageStyle: "infographic",
   imageSize: "4K",
   preferredLanguage: "ko",
@@ -104,7 +104,7 @@ var DEFAULT_SETTINGS = {
   // UX Settings
   showPreviewBeforeGeneration: true,
   attachmentFolder: "999-Attachments",
-  autoRetryCount: 2,
+  autoRetryCount: 0,
   showProgressModal: true,
   // Advanced
   customPromptPrefix: "",
@@ -159,6 +159,24 @@ Design requirements:
 - Include visual representations of data/concepts where applicable
 - Make it suitable for educational/professional use
 - Ensure high contrast for readability`;
+function loadModelSettings(saved) {
+  const settings = { ...DEFAULT_SETTINGS, ...saved };
+  const provider = settings.selectedProvider;
+  const defaults = PROVIDER_CONFIGS[provider];
+  if (!(saved == null ? void 0 : saved.promptModel) || provider === "google" && saved.promptModel === "gemini-2.5-flash" || provider === "openai" && ["gpt-4o", "gpt-4o-mini", "gpt-3.5-turbo"].includes(saved.promptModel) || provider === "anthropic" && ["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"].includes(saved.promptModel)) {
+    settings.promptModel = defaults.defaultModel;
+  }
+  if (provider === "openai" && (saved == null ? void 0 : saved.promptModel) === "gpt-4-turbo") {
+    settings.promptModel = "gpt-6.1-terra";
+  }
+  if (provider === "anthropic" && (saved == null ? void 0 : saved.promptModel) === "claude-3-haiku-20240307") {
+    settings.promptModel = "claude-haiku-5-5";
+  }
+  if (!(saved == null ? void 0 : saved.imageModel) || saved.imageModel === "gemini-3-pro-image-preview") {
+    settings.imageModel = DEFAULT_SETTINGS.imageModel;
+  }
+  return settings;
+}
 
 // src/settings.ts
 var import_obsidian = require("obsidian");
@@ -190,7 +208,8 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
         new import_obsidian.Notice("Testing API key...");
         try {
           const response = await (0, import_obsidian.requestUrl)({
-            url: `https://generativelanguage.googleapis.com/v1beta/models?key=${this.plugin.settings.googleApiKey}`,
+            url: `https://generativelanguage.googleapis.com/v1beta/models`,
+            headers: { "x-goog-api-key": this.plugin.settings.googleApiKey },
             method: "GET"
           });
           if (response.status === 200) {
@@ -252,33 +271,29 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
       })
     ).addExtraButton(
       (button) => button.setIcon("checkmark").setTooltip("Test API key").onClick(async () => {
+        var _a2;
         if (!this.plugin.settings.anthropicApiKey) {
           new import_obsidian.Notice("Please enter an API key first");
           return;
         }
         new import_obsidian.Notice("Testing API key...");
         try {
-          await (0, import_obsidian.requestUrl)({
-            url: "https://api.anthropic.com/v1/messages",
-            method: "POST",
+          const response = await (0, import_obsidian.requestUrl)({
+            url: "https://api.anthropic.com/v1/models",
+            method: "GET",
             headers: {
-              "Content-Type": "application/json",
               "x-api-key": this.plugin.settings.anthropicApiKey,
               "anthropic-version": "2023-06-01"
-            },
-            body: JSON.stringify({
-              model: "claude-sonnet-4-5-20250929",
-              max_tokens: 1,
-              messages: [{ role: "user", content: "Hi" }]
-            })
+            }
           });
+          if (response.status !== 200 || !Array.isArray((_a2 = response.json) == null ? void 0 : _a2.data)) {
+            throw new Error("Could not verify the Anthropic key.");
+          }
           new import_obsidian.Notice("Anthropic API key is valid!");
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           if (msg.includes("401") || msg.includes("403")) {
             new import_obsidian.Notice("Invalid API key. Please check and try again.");
-          } else if (msg.includes("400") || msg.includes("200") || msg.includes("529")) {
-            new import_obsidian.Notice("Anthropic API key is valid!");
           } else {
             new import_obsidian.Notice(`Connection error: ${msg}`);
           }
@@ -303,7 +318,7 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
         new import_obsidian.Notice("Testing API key...");
         try {
           const response = await (0, import_obsidian.requestUrl)({
-            url: "https://api.x.ai/v1/models",
+            url: "https://api.grok.com/v1/models",
             method: "GET",
             headers: { "Authorization": `Bearer ${this.plugin.settings.xaiApiKey}` }
           });
@@ -335,7 +350,7 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
       })
     );
     const providerConfig = PROVIDER_CONFIGS[this.plugin.settings.selectedProvider];
-    new import_obsidian.Setting(containerEl).setName("Prompt model").setDesc(`Model to use for prompt generation. Suggestions: ${providerConfig.models.join(", ")}`).addText(
+    new import_obsidian.Setting(containerEl).setName("Prompt model").setDesc(this.plugin.settings.selectedProvider === "xai" ? "Grok Fast retired. Check pricing and explicitly enter a model such as grok-4.7." : `Model to use for prompt generation. Suggestions: ${providerConfig.models.join(", ")}`).addText(
       (text) => text.setPlaceholder(providerConfig.defaultModel).setValue(this.plugin.settings.promptModel).onChange(async (value) => {
         this.plugin.settings.promptModel = value;
         await this.plugin.saveSettings();
@@ -343,7 +358,7 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
     );
     new import_obsidian.Setting(containerEl).setName("Image generation").setHeading();
     new import_obsidian.Setting(containerEl).setName("Image model").setDesc("Google Gemini model for image generation. Must support image output.").addText(
-      (text) => text.setPlaceholder("gemini-3-pro-image-preview").setValue(this.plugin.settings.imageModel).onChange(async (value) => {
+      (text) => text.setPlaceholder("gemini-3-pro-image").setValue(this.plugin.settings.imageModel).onChange(async (value) => {
         this.plugin.settings.imageModel = value;
         await this.plugin.saveSettings();
       })
@@ -425,12 +440,6 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
     new import_obsidian.Setting(containerEl).setName("Attachment folder").setDesc("Folder to save generated images. Will be created if it doesn't exist.").addText(
       (text) => text.setPlaceholder("999-Attachments").setValue(this.plugin.settings.attachmentFolder).onChange(async (value) => {
         this.plugin.settings.attachmentFolder = value || "999-Attachments";
-        await this.plugin.saveSettings();
-      })
-    );
-    new import_obsidian.Setting(containerEl).setName("Auto-retry count").setDesc("Number of automatic retries on transient failures (0-5).").addSlider(
-      (slider) => slider.setLimits(0, 5, 1).setValue(this.plugin.settings.autoRetryCount).setDynamicTooltip().onChange(async (value) => {
-        this.plugin.settings.autoRetryCount = value;
         await this.plugin.saveSettings();
       })
     );
@@ -608,6 +617,9 @@ var _PromptService = class _PromptService {
   }
   async callOpenAI(model, apiKey, content) {
     var _a, _b, _c, _d;
+    if (model === "gpt-6-luna" && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 26e4) {
+      throw this.createError("GENERATION_FAILED", "Shorten this note to avoid long-context pricing.");
+    }
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
@@ -625,8 +637,7 @@ var _PromptService = class _PromptService {
 
 ${content}` }
           ],
-          max_tokens: 1e3,
-          temperature: 0.7
+          .../^gpt-[56](?:[.-]|$)/.test(model) ? { max_completion_tokens: 1e3, .../^gpt-6/.test(model) && { reasoning_effort: "none" } } : { max_tokens: 1e3, temperature: 0.7 }
         })
       }));
     } catch (reqError) {
@@ -647,14 +658,18 @@ ${content}` }
     return result;
   }
   async callGoogle(model, apiKey, content) {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
-    const url2 = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    var _a, _b, _c, _d;
+    if (["gemini-1.5-flash", "gemini-1.5-pro", "gemini-2.0-flash", "gemini-2.5-pro"].includes(model.trim())) {
+      throw this.createError("GENERATION_FAILED", "Legacy Gemini model. Review current pricing and choose a replacement in settings.");
+    }
+    const url2 = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
         url: url2,
         method: "POST",
         headers: {
+          "x-goog-api-key": apiKey,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
@@ -671,7 +686,7 @@ ${content}`
             }]
           }],
           generationConfig: {
-            temperature: 0.7,
+            ...!model.startsWith("gemini-3") && { temperature: 0.7 },
             maxOutputTokens: 8192
           },
           safetySettings: [
@@ -693,19 +708,16 @@ ${content}`
       throw this.handleHttpError(response.status, response.text, "google");
     }
     const data = response.json;
-    const generatedText = ((_f = (_e = (_d = (_c = (_b = (_a = data.candidates) == null ? void 0 : _a[0]) == null ? void 0 : _b.content) == null ? void 0 : _c.parts) == null ? void 0 : _d[0]) == null ? void 0 : _e.text) == null ? void 0 : _f.trim()) || "";
-    if (!generatedText) {
-      console.error("Gemini API response:", JSON.stringify(data, null, 2));
-      const safetyRatings = (_h = (_g = data.candidates) == null ? void 0 : _g[0]) == null ? void 0 : _h.safetyRatings;
-      if (safetyRatings) {
-        console.error("Safety Ratings:", JSON.stringify(safetyRatings, null, 2));
-      }
-      throw this.createError("GENERATION_FAILED", "Gemini API returned empty response. Check console for details.");
-    }
+    const parts = (_d = (_c = (_b = (_a = data.candidates) == null ? void 0 : _a[0]) == null ? void 0 : _b.content) == null ? void 0 : _c.parts) != null ? _d : [];
+    const generatedText = parts.filter((part) => !part.thought).map((part) => part.text).join("").trim();
+    if (!generatedText) throw this.createError("GENERATION_FAILED", "Gemini returned no visible text.");
     return generatedText;
   }
   async callAnthropic(model, apiKey, content) {
-    var _a, _b, _c;
+    var _a;
+    if (model === "claude-haiku-5-5" && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 95e3) {
+      throw this.createError("GENERATION_FAILED", "Shorten this note to avoid long-context pricing.");
+    }
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
@@ -719,6 +731,8 @@ ${content}`
         body: JSON.stringify({
           model,
           max_tokens: 1e3,
+          ...model === "claude-sonnet-5-5" && { thinking: { type: "between_tools" }, output_config: { effort: "low" } },
+          ...model === "claude-haiku-5-5" && { thinking: { type: "disabled" } },
           system: SYSTEM_PROMPT,
           messages: [
             { role: "user", content: `Create an image prompt for the following content:
@@ -738,51 +752,35 @@ ${content}` }
       throw this.handleHttpError(response.status, response.text, "anthropic");
     }
     const data = response.json;
-    return ((_c = (_b = (_a = data.content) == null ? void 0 : _a[0]) == null ? void 0 : _b.text) == null ? void 0 : _c.trim()) || "";
+    const blocks = (_a = data.content) != null ? _a : [];
+    const text = blocks.filter((block) => block.type === "text").map((block) => block.text).join("").trim();
+    if (!text) throw this.createError("GENERATION_FAILED", "Claude returned no visible text.");
+    return text;
   }
   async callXAI(model, apiKey, content) {
     var _a, _b, _c, _d;
-    console.debug("[xAI Debug] Model:", model);
-    console.debug("[xAI Debug] Content length:", content.length);
-    console.debug("[xAI Debug] System prompt length:", SYSTEM_PROMPT.length);
-    try {
-      const response = await this.withTimeout((0, import_obsidian2.requestUrl)({
-        url: "https://api.x.ai/v1/chat/completions",
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: `Create an image prompt for the following content:
+    if (!model.trim() || /^grok-(?:4-(?:1-)?fast|beta|2-latest)/i.test(model.trim())) {
+      throw this.createError("GENERATION_FAILED", "Grok Fast retired. Review pricing and enter a current model in settings.");
+    }
+    const response = await this.withTimeout((0, import_obsidian2.requestUrl)({
+      url: PROVIDER_CONFIGS.xai.endpoint,
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: `Create an image prompt for the following content:
 
 ${content}` }
-          ],
-          temperature: 0.7
-        })
-      }));
-      console.debug("[xAI Debug] Response status:", response.status);
-      if (response.status !== 200) {
-        console.error("[xAI Debug] Error response:", response.text);
-        throw this.handleHttpError(response.status, response.text, "xai");
-      }
-      const data = response.json;
-      console.debug("[xAI Debug] Success! Response received");
-      const result = ((_d = (_c = (_b = (_a = data.choices) == null ? void 0 : _a[0]) == null ? void 0 : _b.message) == null ? void 0 : _c.content) == null ? void 0 : _d.trim()) || "";
-      if (!result) {
-        throw this.createError("GENERATION_FAILED", "xAI returned empty response");
-      }
-      return result;
-    } catch (error) {
-      console.error("[xAI Debug] FULL ERROR:", error);
-      console.error("[xAI Debug] Error type:", typeof error);
-      console.error("[xAI Debug] Error message:", error instanceof Error ? error.message : String(error));
-      console.error("[xAI Debug] Error stack:", error instanceof Error ? error.stack : "no stack");
-      throw error;
-    }
+        ],
+        max_tokens: 1e3
+      })
+    }));
+    if (response.status !== 200) throw this.handleHttpError(response.status, response.text, "xai");
+    const result = (_d = (_c = (_b = (_a = response.json.choices) == null ? void 0 : _a[0]) == null ? void 0 : _b.message) == null ? void 0 : _c.content) == null ? void 0 : _d.trim();
+    if (!result) throw this.createError("GENERATION_FAILED", "xAI returned empty response");
+    return result;
   }
   handleHttpError(status, responseText, provider) {
     if (status === 401 || status === 403) {
@@ -797,7 +795,7 @@ ${content}` }
       return this.createError("RATE_LIMIT", "API rate limit exceeded. Please wait a few minutes and try again.", false);
     }
     if (status >= 500) {
-      return this.createError("NETWORK_ERROR", "Server error. Please try again later.", true);
+      return this.createError("NETWORK_ERROR", "Server error. Please try again later.");
     }
     return this.createError("GENERATION_FAILED", `API error: ${responseText}`);
   }
@@ -814,7 +812,7 @@ ${content}` }
       return this.createError("INVALID_API_KEY", `Invalid ${PROVIDER_CONFIGS[provider].name} API key. Please check your API key in settings.`);
     }
     if (errorMessage.includes("net::") || errorMessage.includes("network")) {
-      return this.createError("NETWORK_ERROR", "Network connection error. Check your internet connection.", true);
+      return this.createError("NETWORK_ERROR", "Network connection error. Check your internet connection.");
     }
     return this.createError("GENERATION_FAILED", `${PROVIDER_CONFIGS[provider].name} error: ${errorMessage}`);
   }
@@ -866,14 +864,15 @@ var _ImageService = class _ImageService {
       if (style === "cartoon") {
         styleDescription = this.getCartoonStyleDescription(cartoonCuts);
       }
-      const fullPrompt = IMAGE_GENERATION_PROMPT_TEMPLATE.replace("{style}", styleDescription).replace("{prompt}", prompt) + "\n\n" + languageInstructions[preferredLanguage];
-      const url2 = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const fullPrompt = IMAGE_GENERATION_PROMPT_TEMPLATE.replace("{style}", styleDescription).replace("{prompt}", () => prompt) + "\n\n" + languageInstructions[preferredLanguage];
+      const url2 = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       let response;
       try {
         response = await this.withTimeout((0, import_obsidian3.requestUrl)({
           url: url2,
           method: "POST",
           headers: {
+            "x-goog-api-key": apiKey,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
@@ -927,7 +926,7 @@ var _ImageService = class _ImageService {
    * Extract base64 image data from Gemini API response
    */
   extractImageFromResponse(data) {
-    var _a;
+    var _a, _b, _c;
     try {
       const candidates = data.candidates;
       if (!candidates || candidates.length === 0) {
@@ -938,18 +937,11 @@ var _ImageService = class _ImageService {
         return null;
       }
       for (const part of content.parts) {
-        if (part.inline_data) {
-          return {
-            data: part.inline_data.data,
-            mimeType: part.inline_data.mime_type || "image/png"
-          };
-        }
-      }
-      if ((_a = content.parts[0]) == null ? void 0 : _a.inlineData) {
-        return {
-          data: content.parts[0].inlineData.data,
-          mimeType: content.parts[0].inlineData.mimeType || "image/png"
-        };
+        if (part.thought) continue;
+        const image = (_a = part.inlineData) != null ? _a : part.inline_data;
+        if (typeof (image == null ? void 0 : image.data) !== "string" || !image.data.trim()) continue;
+        const mimeType = (_c = (_b = image.mimeType) != null ? _b : image.mime_type) != null ? _c : "image/png";
+        if (mimeType.startsWith("image/")) return { data: image.data, mimeType };
       }
       return null;
     } catch (e) {
@@ -962,7 +954,7 @@ var _ImageService = class _ImageService {
       return this.createError("INVALID_API_KEY", "Invalid Google API key");
     }
     if (status === 429) {
-      return this.createError("RATE_LIMIT", "API rate limit exceeded. Please wait and try again.", true);
+      return this.createError("RATE_LIMIT", "API rate limit exceeded. Please wait and try again.");
     }
     if (status === 400) {
       if (responseText.includes("API_KEY_INVALID") || responseText.includes("API key not valid")) {
@@ -974,7 +966,7 @@ var _ImageService = class _ImageService {
       return this.createError("GENERATION_FAILED", `Bad request: ${responseText}`);
     }
     if (status >= 500) {
-      return this.createError("NETWORK_ERROR", "Server error. Please try again later.", true);
+      return this.createError("NETWORK_ERROR", "Server error. Please try again later.");
     }
     return this.createError("GENERATION_FAILED", `API error (${status}): ${responseText}`);
   }
@@ -987,7 +979,7 @@ var _ImageService = class _ImageService {
       return this.createError("INVALID_API_KEY", "Invalid Google API key. Please check your API key in settings.");
     }
     if (errorMessage.includes("net::") || errorMessage.includes("network")) {
-      return this.createError("NETWORK_ERROR", "Network connection error. Check your internet connection.", true);
+      return this.createError("NETWORK_ERROR", "Network connection error. Check your internet connection.");
     }
     return this.createError("GENERATION_FAILED", `Image generation error: ${errorMessage}`);
   }
@@ -2417,7 +2409,7 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
     console.debug("NanoBanana PRO unloaded");
   }
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.settings = loadModelSettings(await this.loadData());
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -2425,11 +2417,22 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
   /**
    * Main generation flow
    */
-  async generatePoster() {
+  async runGeneration(operation) {
     if (this.isGenerating) {
       new import_obsidian9.Notice("Generation already in progress");
       return;
     }
+    this.isGenerating = true;
+    try {
+      await operation();
+    } finally {
+      this.isGenerating = false;
+    }
+  }
+  async generatePoster() {
+    return this.runGeneration(() => this.createPoster());
+  }
+  async createPoster() {
     const activeView = this.app.workspace.getActiveViewOfType(import_obsidian9.MarkdownView);
     if (!activeView || !activeView.file) {
       new import_obsidian9.Notice("Please open a note first");
@@ -2441,6 +2444,7 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
       new import_obsidian9.Notice("Note is empty. Please add some content first.");
       return;
     }
+    const { selectedProvider, promptModel } = this.settings;
     const providerKey = this.getProviderApiKey();
     if (!providerKey) {
       new import_obsidian9.Notice(`${this.settings.selectedProvider} API key is not configured. Please check settings.`);
@@ -2457,8 +2461,6 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
     const selectedStyle = quickOptions.imageStyle;
     const selectedSize = quickOptions.imageSize;
     const selectedCartoonCuts = this.getCartoonCutsNumber(quickOptions.cartoonCuts, quickOptions.customCartoonCuts);
-    this.isGenerating = true;
-    this.lastNoteFile = noteFile;
     let progressModal = null;
     try {
       let shouldRegenerate = true;
@@ -2473,16 +2475,13 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
           progress: 20,
           message: this.getProgressMessage("generating-prompt")
         });
-        const promptResult = await this.executeWithRetry(async () => {
-          return await this.promptService.generatePrompt(
-            noteContent,
-            this.settings.selectedProvider,
-            this.settings.promptModel,
-            providerKey
-          );
-        });
+        const promptResult = await this.promptService.generatePrompt(
+          noteContent,
+          selectedProvider,
+          promptModel,
+          providerKey
+        );
         let finalPrompt = promptResult.prompt;
-        this.lastPrompt = finalPrompt;
         if (this.settings.customPromptPrefix) {
           finalPrompt = `${this.settings.customPromptPrefix}
 
@@ -2495,7 +2494,6 @@ ${finalPrompt}`;
           }
           const previewResult = await this.showPreviewModal(finalPrompt);
           if (!previewResult.confirmed) {
-            this.isGenerating = false;
             return;
           }
           if (previewResult.regenerate) {
@@ -2508,22 +2506,22 @@ ${finalPrompt}`;
             progressModal.open();
           }
         }
+        this.lastNoteFile = noteFile;
+        this.lastPrompt = finalPrompt;
         this.updateProgress(progressModal, {
           step: "generating-image",
           progress: 50,
           message: this.getProgressMessage("generating-image")
         });
-        const imageResult = await this.executeWithRetry(async () => {
-          return await this.imageService.generateImage(
-            finalPrompt,
-            this.settings.googleApiKey,
-            this.settings.imageModel,
-            selectedStyle,
-            this.settings.preferredLanguage,
-            selectedSize,
-            selectedCartoonCuts
-          );
-        });
+        const imageResult = await this.imageService.generateImage(
+          finalPrompt,
+          this.settings.googleApiKey,
+          this.settings.imageModel,
+          selectedStyle,
+          this.settings.preferredLanguage,
+          selectedSize,
+          selectedCartoonCuts
+        );
         this.updateProgress(progressModal, {
           step: "saving",
           progress: 80,
@@ -2585,20 +2583,22 @@ ${finalPrompt}`;
       } else if (typeof error === "object" && error !== null) {
         console.error("Error details:", JSON.stringify(error, null, 2));
       }
-    } finally {
-      this.isGenerating = false;
     }
   }
   /**
    * Generate prompt only and copy to clipboard
    */
   async generatePromptOnly() {
+    return this.runGeneration(() => this.copyPrompt());
+  }
+  async copyPrompt() {
     const activeView = this.app.workspace.getActiveViewOfType(import_obsidian9.MarkdownView);
     if (!activeView || !activeView.file) {
       new import_obsidian9.Notice("Please open a note first");
       return;
     }
-    const noteContent = await this.app.vault.read(activeView.file);
+    const noteFile = activeView.file;
+    const noteContent = await this.app.vault.read(noteFile);
     if (!noteContent.trim()) {
       new import_obsidian9.Notice("Note is empty");
       return;
@@ -2618,6 +2618,7 @@ ${finalPrompt}`;
       );
       await navigator.clipboard.writeText(result.prompt);
       this.lastPrompt = result.prompt;
+      this.lastNoteFile = noteFile;
       new import_obsidian9.Notice("\u2705 prompt copied to clipboard!");
     } catch (error) {
       const genError = this.toGenerationError(error);
@@ -2657,17 +2658,15 @@ ${finalPrompt}`;
         progress: 40,
         message: this.getProgressMessage("generating-image")
       });
-      const imageResult = await this.executeWithRetry(async () => {
-        return await this.imageService.generateImage(
-          this.lastPrompt,
-          this.settings.googleApiKey,
-          this.settings.imageModel,
-          this.settings.imageStyle,
-          this.settings.preferredLanguage,
-          this.settings.imageSize,
-          this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
-        );
-      });
+      const imageResult = await this.imageService.generateImage(
+        this.lastPrompt,
+        this.settings.googleApiKey,
+        this.settings.imageModel,
+        this.settings.imageStyle,
+        this.settings.preferredLanguage,
+        this.settings.imageSize,
+        this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
+      );
       this.updateProgress(progressModal, {
         step: "saving",
         progress: 80,
@@ -2759,26 +2758,6 @@ ${finalPrompt}`;
       return customCuts;
     }
     return parseInt(cartoonCuts);
-  }
-  /**
-   * Execute operation with auto-retry
-   */
-  async executeWithRetry(operation) {
-    let lastError = null;
-    for (let attempt = 0; attempt <= this.settings.autoRetryCount; attempt++) {
-      try {
-        return await operation();
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-        const retryable = error instanceof GenerationErrorClass && error.retryable;
-        if (!retryable || attempt === this.settings.autoRetryCount) {
-          throw lastError;
-        }
-        const delay = Math.pow(2, attempt) * 1e3;
-        await this.sleep(delay);
-      }
-    }
-    throw lastError != null ? lastError : new Error("Operation failed with no error details");
   }
   /**
    * Update progress modal
@@ -2887,11 +2866,5 @@ ${finalPrompt}`;
     };
     const lang = this.settings.preferredLanguage || "en";
     return (_d = (_c = (_a = messages[step]) == null ? void 0 : _a[lang]) != null ? _c : (_b = messages[step]) == null ? void 0 : _b["en"]) != null ? _d : step;
-  }
-  /**
-   * Sleep utility
-   */
-  sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 };

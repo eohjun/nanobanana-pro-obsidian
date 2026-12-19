@@ -128,6 +128,7 @@ export interface GeminiInlineData {
 }
 
 export interface GeminiPart {
+  thought?: boolean;
   text?: string;
   inline_data?: GeminiInlineData;
   inlineData?: GeminiInlineData;
@@ -187,26 +188,26 @@ export const PROVIDER_CONFIGS: Record<AIProvider, ProviderConfig> = {
   openai: {
     name: 'OpenAI',
     endpoint: 'https://api.openai.com/v1/chat/completions',
-    defaultModel: 'gpt-4o',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo']
+    defaultModel: 'gpt-6-luna',
+    models: ['gpt-6-luna', 'gpt-6.1-terra']
   },
   google: {
     name: 'Google Gemini',
     endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
-    defaultModel: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash']
+    defaultModel: 'gemini-3.5-flash-lite',
+    models: ['gemini-3.5-flash-lite']
   },
   anthropic: {
     name: 'Anthropic',
     endpoint: 'https://api.anthropic.com/v1/messages',
-    defaultModel: 'claude-sonnet-4-20250514',
-    models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-haiku-20240307']
+    defaultModel: 'claude-sonnet-5-5',
+    models: ['claude-sonnet-5-5', 'claude-haiku-5-5']
   },
   xai: {
     name: 'xAI',
-    endpoint: 'https://api.x.ai/v1/chat/completions',
-    defaultModel: 'grok-4-1-fast',
-    models: ['grok-4-1-fast', 'grok-4-1-fast-reasoning', 'grok-4-1-fast-non-reasoning', 'grok-beta', 'grok-2-latest']
+    endpoint: 'https://api.grok.com/v1/chat/completions',
+    defaultModel: '',
+    models: ['grok-4.7']
   }
 };
 

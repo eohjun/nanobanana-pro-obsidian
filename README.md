@@ -12,7 +12,7 @@
 - 🤖 **Multiple AI Providers**: Choose from OpenAI, Google Gemini, Anthropic Claude, or xAI Grok
 - 📝 **Prompt Preview & Edit**: Review and customize the generated prompt before creating images
 - 📊 **6 Visual Styles**: Infographic, Poster, Diagram, Mind Map, Timeline, Cartoon (Comic Strip)
-- 🔄 **Auto-Retry**: Automatic retry on transient failures with exponential backoff
+- 🔄 **Manual retry** keeps failed generation requests from being resubmitted automatically
 - 📈 **Progress Tracking**: Real-time progress modal with step-by-step feedback
 - 🌙 **Dark Mode Support**: Fully compatible with Obsidian's dark theme
 
@@ -37,7 +37,7 @@
 ┌─────────────────────────────────────────┐
 │  📝 프롬프트 미리보기                     │
 │                                         │
-│  🤖 모델: gemini-2.0-flash-exp          │
+│  🤖 모델: gemini-3.5-flash-lite        │
 │  📊 스타일: Infographic                  │
 │                                         │
 │  [이미지 생성] [다시 생성] [취소]          │
@@ -85,13 +85,14 @@ You'll need at least a **Google API Key** for image generation. Optionally confi
 | Setting | Default | Description |
 |---------|---------|-------------|
 | AI Provider | Google | Provider for prompt generation |
-| Prompt Model | gemini-2.0-flash-exp | Model for generating image prompts |
-| Image Model | gemini-2.0-flash-exp | Model for generating images |
+| Prompt Model | gemini-3.5-flash-lite | Model for generating image prompts |
+| Image Model | gemini-3-pro-image | Model for generating images |
 | Image Style | Infographic | Visual style preset |
 | Show Preview | ✅ Enabled | Preview prompt before generation |
 | Show Progress | ✅ Enabled | Show progress modal |
 | Attachment Folder | 999-Attachments | Where to save images |
-| Auto-Retry Count | 2 | Retry on transient failures |
+
+Review [model migrations and rates](MAINTENANCE.md) before using saved settings. Grok Fast requires an explicit replacement.
 
 ## 📖 Usage
 
@@ -143,7 +144,7 @@ You can assign custom hotkeys in Settings → Hotkeys:
 → Try regenerating with a different style, or edit the prompt in preview mode
 
 ### No image in response
-→ The model may not support image generation. Try `gemini-2.0-flash-exp` or similar.
+→ The model may not support image generation. Use `gemini-3-pro-image` for the Pro image tier.
 
 ## 🛠️ Development
 
