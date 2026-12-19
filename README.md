@@ -95,7 +95,9 @@ You'll need at least a **Google API Key** for image generation. Optionally confi
 Review [model migrations and rates](MAINTENANCE.md) before using saved settings. Grok Fast now uses Grok 4.3 ($1.25/$2.50 per million input/output tokens).
 The non-reasoning setting stays off. Flash prompts use Flash-Lite and Pro
 prompts use Helium ($1.50/$7.50). GPT-4o and 4 Turbo move to reasoning-enabled
-Sol ($2/$10). Regeneration keeps the last confirmed resolution.
+Sol ($2/$10) with low reasoning effort. Sol can use up to 4,096 completion
+tokens including reasoning, which may increase cost. Incomplete OpenAI
+prompts stop before image generation. Regeneration keeps the last confirmed resolution.
 
 ## 📖 Usage
 

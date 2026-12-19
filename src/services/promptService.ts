@@ -85,6 +85,7 @@ export class PromptService {
   }
 
   private async callOpenAI(model: string, apiKey: string, content: string): Promise<string> {
+    const isSol = model === 'gpt-6.2-sol';
     let response;
     try {
       response = await this.withTimeout(requestUrl({
@@ -101,7 +102,10 @@ export class PromptService {
             { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
           ],
           ...(/^gpt-[56](?:[.-]|$)/.test(model)
-            ? { max_completion_tokens: 1000, ...(['gpt-6-luna', 'gpt-6.1-terra'].includes(model) && { reasoning_effort: 'none' }) }
+            ? {
+                max_completion_tokens: isSol ? 4096 : 1000,
+                reasoning_effort: isSol ? 'low' : ['gpt-6-luna', 'gpt-6.1-terra'].includes(model) ? 'none' : undefined
+              }
             : { max_tokens: 1000, temperature: 0.7 })
         })
       }));
@@ -117,12 +121,14 @@ export class PromptService {
       throw this.handleHttpError(response.status, response.text, 'openai');
     }
 
-    const data = response.json;
-    const result = data.choices?.[0]?.message?.content?.trim() || '';
-    if (!result) {
-      throw this.createError('GENERATION_FAILED', 'OpenAI returned empty response');
+    const choice = response.json?.choices?.[0];
+    const contentText = choice?.message?.content;
+    // A truncated prompt can still contain text and trigger a paid image request.
+    if (choice?.finish_reason !== 'stop' || choice.message?.refusal ||
+        typeof contentText !== 'string' || !contentText.trim()) {
+      throw this.createError('GENERATION_FAILED', 'OpenAI did not return a complete prompt. No image was requested.');
     }
-    return result;
+    return contentText.trim();
   }
 
   private async callGoogle(model: string, apiKey: string, content: string): Promise<string> {

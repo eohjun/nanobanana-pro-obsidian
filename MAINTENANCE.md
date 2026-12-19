@@ -46,7 +46,11 @@ future vendor prices can vary. No model discovery runs at startup.
   [rates](https://developers.openai.com/api/docs/pricing) and
   [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
   Use max_completion_tokens. Only Luna and Terra request reasoning_effort
-  none. Long inputs can incur a higher unit price.
+  none. Sol uses low effort and a 4,096-token completion cap instead of
+  1,000 because reasoning shares the budget with visible text. This can
+  increase billed output. Require a stop finish reason and nonempty,
+  non-refused text before sending an OpenAI prompt to image generation.
+  Long inputs can incur a higher unit price.
 - [Grok Fast retirement](https://docs.grok.com/developers/migration/may-15-retirement)
   already redirects Fast variants at [4.3 prices](https://docs.grok.com/developers/models/grok-4.3)
   ($1.25/$2.50). New Grok selections and Fast use low effort. The explicit

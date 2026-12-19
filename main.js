@@ -656,6 +656,7 @@ var _PromptService = class _PromptService {
   }
   async callOpenAI(model, apiKey, content) {
     var _a, _b, _c, _d;
+    const isSol = model === "gpt-6.2-sol";
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
@@ -673,7 +674,10 @@ var _PromptService = class _PromptService {
 
 ${content}` }
           ],
-          .../^gpt-[56](?:[.-]|$)/.test(model) ? { max_completion_tokens: 1e3, ...["gpt-6-luna", "gpt-6.1-terra"].includes(model) && { reasoning_effort: "none" } } : { max_tokens: 1e3, temperature: 0.7 }
+          .../^gpt-[56](?:[.-]|$)/.test(model) ? {
+            max_completion_tokens: isSol ? 4096 : 1e3,
+            reasoning_effort: isSol ? "low" : ["gpt-6-luna", "gpt-6.1-terra"].includes(model) ? "none" : void 0
+          } : { max_tokens: 1e3, temperature: 0.7 }
         })
       }));
     } catch (reqError) {
@@ -686,12 +690,12 @@ ${content}` }
     if (response.status !== 200) {
       throw this.handleHttpError(response.status, response.text, "openai");
     }
-    const data = response.json;
-    const result = ((_d = (_c = (_b = (_a = data.choices) == null ? void 0 : _a[0]) == null ? void 0 : _b.message) == null ? void 0 : _c.content) == null ? void 0 : _d.trim()) || "";
-    if (!result) {
-      throw this.createError("GENERATION_FAILED", "OpenAI returned empty response");
+    const choice = (_b = (_a = response.json) == null ? void 0 : _a.choices) == null ? void 0 : _b[0];
+    const contentText = (_c = choice == null ? void 0 : choice.message) == null ? void 0 : _c.content;
+    if ((choice == null ? void 0 : choice.finish_reason) !== "stop" || ((_d = choice.message) == null ? void 0 : _d.refusal) || typeof contentText !== "string" || !contentText.trim()) {
+      throw this.createError("GENERATION_FAILED", "OpenAI did not return a complete prompt. No image was requested.");
     }
-    return result;
+    return contentText.trim();
   }
   async callGoogle(model, apiKey, content) {
     var _a, _b, _c, _d;

@@ -46,7 +46,7 @@ for (const [selectedProvider, promptModel, expected] of [
 const prompt = (provider, model, note = 'note') => plugin.promptService.generatePrompt(note, provider, model, 'test');
 assert.equal(calls.length, 0);
 const body = () => JSON.parse(calls.at(-1).body);
-reply = { choices: [{ message: { content: 'done' } }] };
+reply = { choices: [{ finish_reason: 'stop', message: { content: 'done' } }] };
 await prompt('openai', 'gpt-6-luna');
 assert.equal(body().max_completion_tokens, 1000);
 assert.equal(body().reasoning_effort, 'none');
@@ -54,8 +54,9 @@ assert.ok(!('temperature' in body()) && !('max_tokens' in body()));
 for (const id of ['gpt-4o', 'gpt-4-turbo', 'gpt-6.2-sol']) {
   await prompt('openai', id);
   assert.equal(body().model, 'gpt-6.2-sol');
-  assert.equal(body().max_completion_tokens, 1000);
-  assert.ok(!('reasoning_effort' in body()) && !('temperature' in body()));
+  assert.equal(body().max_completion_tokens, 4096);
+  assert.equal(body().reasoning_effort, 'low');
+  assert.ok(!('max_tokens' in body()) && !('temperature' in body()));
 }
 for (const [id, effort] of [['grok-4-1-fast', 'low'], ['grok-4-1-fast-reasoning', 'low'],
   ['grok-4-1-fast-non-reasoning', 'none'], ['grok-beta', 'none'], ['grok-2-latest', 'none']]) {
@@ -120,3 +121,36 @@ assert.equal(calls.length, before + 3);
 assert.equal(JSON.parse(calls[before].body).reasoning_effort, 'none');
 assert.deepEqual(calls.slice(before + 1).map(req => JSON.parse(req.body).generationConfig.imageConfig.imageSize), ['2K','2K']);
 assert.equal(plugin.settings.imageSize, '4K');
+
+// With preview off, only a complete OpenAI prompt may start a paid image request.
+saved = { ...saved, selectedProvider: 'openai', promptModel: 'gpt-4o', openaiApiKey: 'test' };
+await plugin.loadSettings();
+for (const choice of [
+  { finish_reason: 'length', message: { content: 'partial' } },
+  { finish_reason: 'content_filter', message: { content: 'blocked' } },
+  { message: { content: 'missing finish reason' } },
+  { finish_reason: 'stop', message: { content: '   ' } },
+  { finish_reason: 'stop', message: { content: 'text', refusal: 'refused' } }
+]) {
+  reply.choices = [choice];
+  const start = calls.length;
+  const logError = console.error;
+  const errors = [];
+  try {
+    console.error = (label, value) => errors.push(value);
+    await plugin.generatePoster();
+  } finally {
+    console.error = logError;
+  }
+  assert.match(errors[0].message, /complete prompt/);
+  assert.equal(calls.length, start + 1);
+  assert.equal(body().model, 'gpt-6.2-sol');
+  assert.equal(plugin.isGenerating, false);
+}
+reply.choices = [{ finish_reason: 'stop', message: { content: 'finished poster' } }];
+const start = calls.length;
+await plugin.generatePoster();
+assert.equal(calls.length, start + 2);
+assert.equal(JSON.parse(calls[start].body).reasoning_effort, 'low');
+assert.ok(calls.at(-1).url.endsWith('/gemini-3-pro-image:generateContent'));
+assert.ok(body().contents[0].parts[0].text.includes('finished poster'));
