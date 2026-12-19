@@ -6,6 +6,7 @@ const mod = {};
 const calls = [];
 let reply;
 const obsidian = new Proxy({
+  TFile: class {},
   requestUrl: async req => {
     calls.push(req);
     return { status: 200, json: reply };
@@ -26,10 +27,15 @@ assert.equal(plugin.settings.promptModel, 'gemini-3.5-flash-lite');
 assert.equal(plugin.settings.imageSize, '2K');
 assert.equal(plugin.settings.storageMode, 'drive');
 for (const [selectedProvider, promptModel, expected] of [
-  ['openai', 'gpt-4o-mini', 'gpt-6-luna'], ['openai', 'gpt-4-turbo', 'gpt-6.1-terra'],
+  ['openai', 'gpt-4o-mini', 'gpt-6-luna'], ['openai', 'gpt-4-turbo', 'gpt-6.2-sol'],
+  ['openai', 'gpt-4o', 'gpt-6.2-sol'], ['openai', '', 'gpt-6.2-sol'],
+  ['google', 'gemini-1.5-flash', 'gemini-3.5-flash-lite'], ['google', 'gemini-2.0-flash', 'gemini-3.5-flash-lite'],
+  ['google', 'gemini-1.5-pro', 'gemini-helium'], ['google', 'gemini-2.5-pro', 'gemini-helium'],
   ['anthropic', 'claude-sonnet-4-20250514', 'claude-sonnet-5-5'],
   ['anthropic', 'claude-3-haiku-20240307', 'claude-haiku-5-5'],
-  ['xai', 'grok-4-1-fast', 'grok-4-1-fast'], ['google', 'custom', 'custom']
+  ['xai', 'grok-4-1-fast', 'grok-4.3'], ['xai', '', 'grok-4.3'],
+  ['xai', 'grok-beta', 'grok-4.3'], ['xai', 'grok-2-latest', 'grok-4.3'],
+  ['xai', 'grok-4-1-fast-private', 'grok-4-1-fast-private'], ['google', 'gpt-4o', 'gpt-4o'], ['google', 'custom', 'custom']
 ]) {
   saved = { selectedProvider, promptModel, imageModel: 'custom-image' };
   await plugin.loadSettings();
@@ -38,10 +44,6 @@ for (const [selectedProvider, promptModel, expected] of [
   assert.equal(saved.promptModel, promptModel);
 }
 const prompt = (provider, model, note = 'note') => plugin.promptService.generatePrompt(note, provider, model, 'test');
-await assert.rejects(prompt('xai', 'grok-4-1-fast-reasoning'));
-await assert.rejects(prompt('anthropic', 'claude-haiku-5-5', 'x'.repeat(100000)));
-await assert.rejects(prompt('openai', 'gpt-6-luna', 'x'.repeat(270000)));
-await assert.rejects(prompt('google', 'gemini-2.5-pro'));
 assert.equal(calls.length, 0);
 const body = () => JSON.parse(calls.at(-1).body);
 reply = { choices: [{ message: { content: 'done' } }] };
@@ -49,7 +51,23 @@ await prompt('openai', 'gpt-6-luna');
 assert.equal(body().max_completion_tokens, 1000);
 assert.equal(body().reasoning_effort, 'none');
 assert.ok(!('temperature' in body()) && !('max_tokens' in body()));
+for (const id of ['gpt-4o', 'gpt-4-turbo', 'gpt-6.2-sol']) {
+  await prompt('openai', id);
+  assert.equal(body().model, 'gpt-6.2-sol');
+  assert.equal(body().max_completion_tokens, 1000);
+  assert.ok(!('reasoning_effort' in body()) && !('temperature' in body()));
+}
+for (const [id, effort] of [['grok-4-1-fast', 'low'], ['grok-4-1-fast-reasoning', 'low'],
+  ['grok-4-1-fast-non-reasoning', 'none'], ['grok-beta', 'none'], ['grok-2-latest', 'none']]) {
+  await prompt('xai', id);
+  assert.equal(body().model, 'grok-4.3');
+  assert.equal(body().reasoning_effort, effort);
+  assert.equal(body().max_completion_tokens, 1000);
+  assert.ok(!('max_tokens' in body()));
+}
 await prompt('xai', 'grok-4.7');
+assert.equal(body().model, 'grok-4.7');
+assert.ok(!('reasoning_effort' in body()));
 assert.equal(calls.at(-1).url, 'https://api.grok.com/v1/chat/completions');
 reply = { content: [{ type: 'thinking' }, { type: 'text', text: 'out' }] };
 assert.equal((await prompt('anthropic', 'claude-sonnet-5-5')).prompt, 'out');
@@ -59,6 +77,9 @@ reply = { candidates: [{ content: { parts } }] };
 assert.equal((await prompt('google', 'gemini-3.5-flash-lite')).prompt, 'onetwo');
 assert.equal(calls.at(-1).headers['x-goog-api-key'], 'test');
 assert.ok(!calls.at(-1).url.includes('?'));
+assert.ok(!('temperature' in body().generationConfig));
+await prompt('google', 'gemini-2.5-pro');
+assert.ok(calls.at(-1).url.endsWith('/gemini-helium:generateContent'));
 assert.ok(!('temperature' in body().generationConfig));
 const image = () => plugin.imageService.generateImage('$&', 'test', 'gemini-3-pro-image', 'poster', 'ko', '2K');
 await assert.rejects(image());
@@ -78,3 +99,24 @@ await Promise.all([plugin.generatePoster(), plugin.generatePoster(), plugin.gene
 assert.equal(reads, 1);
 assert.equal(calls.length, count);
 assert.equal(plugin.isGenerating, false);
+
+// Exercise both commands through the production bundle, with no host writes.
+const source = new obsidian.TFile();
+plugin.app.workspace.getActiveViewOfType = () => ({ file: source });
+plugin.app.vault.getAbstractFileByPath = () => source;
+plugin.fileService = { saveImage: async () => 'test.png', embedImageInNote: async () => {} };
+saved = { selectedProvider: 'xai', xaiApiKey: 'test', googleApiKey: 'test',
+  promptModel: 'grok-4-1-fast-non-reasoning', imageSize: '4K', showProgressModal: false, showPreviewBeforeGeneration: false };
+await plugin.loadSettings();
+saved = JSON.parse(JSON.stringify(plugin.settings));
+await plugin.loadSettings();
+assert.equal(plugin.settings.grokReasoningEffort, 'none');
+plugin.showQuickOptionsModal = async () => ({ confirmed: true, imageStyle: 'poster', imageSize: '2K', cartoonCuts: '4' });
+reply = { choices: [{ message: { content: 'poster' } }], candidates: [{ content: { parts } }] };
+const before = calls.length;
+await plugin.generatePoster();
+await plugin.regenerateLastPoster();
+assert.equal(calls.length, before + 3);
+assert.equal(JSON.parse(calls[before].body).reasoning_effort, 'none');
+assert.deepEqual(calls.slice(before + 1).map(req => JSON.parse(req.body).generationConfig.imageConfig.imageSize), ['2K','2K']);
+assert.equal(plugin.settings.imageSize, '4K');

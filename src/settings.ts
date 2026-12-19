@@ -1,4 +1,5 @@
-import { App, PluginSettingTab, Setting, Notice, requestUrl, Platform } from 'obsidian';
+import { resolvePromptModel } from './settingsData';
+import { App, DropdownComponent, PluginSettingTab, Setting, Notice, requestUrl, Platform } from 'obsidian';
 import NanoBananaPlugin from './main';
 import { AIProvider, ImageStyle, ImageSize, PreferredLanguage, CartoonCuts, StorageMode, PROVIDER_CONFIGS } from './types';
 
@@ -226,26 +227,47 @@ export class NanoBananaSettingTab extends PluginSettingTab {
         .onChange(async (value: AIProvider) => {
           this.plugin.settings.selectedProvider = value;
           // Set default model for selected provider
-          this.plugin.settings.promptModel = PROVIDER_CONFIGS[value].defaultModel;
+          const selection = resolvePromptModel(value);
+          this.plugin.settings.promptModel = selection.model;
+          this.plugin.settings.grokReasoningEffort = selection.effort;
           await this.plugin.saveSettings();
           this.display(); // Refresh to update model suggestions
         })
       );
 
     const providerConfig = PROVIDER_CONFIGS[this.plugin.settings.selectedProvider];
+    let effortDropdown: DropdownComponent | undefined;
     new Setting(containerEl)
       .setName('Prompt model')
-      .setDesc(this.plugin.settings.selectedProvider === 'xai'
-        ? 'Grok Fast retired. Check pricing and explicitly enter a model such as grok-4.7.'
-        : `Model to use for prompt generation. Suggestions: ${providerConfig.models.join(', ')}`)
-      .addText(text => text
-        .setPlaceholder(providerConfig.defaultModel)
-        .setValue(this.plugin.settings.promptModel)
-        .onChange(async (value) => {
-          this.plugin.settings.promptModel = value;
-          await this.plugin.saveSettings();
-        })
-      );
+      .setDesc(`Suggestions: ${providerConfig.models.join(', ')}. Rates per million input/output tokens: Sol $2/$10 (reasoning required), Helium $1.50/$7.50, Grok 4.3 $1.25/$2.50. Long inputs can cost more.`)
+      .addText(text => {
+        text.setPlaceholder(providerConfig.defaultModel)
+          .setValue(this.plugin.settings.promptModel)
+          .onChange(async value => {
+            const selection = resolvePromptModel(this.plugin.settings.selectedProvider, value.trim(), this.plugin.settings.grokReasoningEffort);
+            this.plugin.settings.promptModel = selection.model;
+            this.plugin.settings.grokReasoningEffort = selection.effort;
+            effortDropdown?.setValue(selection.effort || 'low').setDisabled(!selection.effort);
+            await this.plugin.saveSettings();
+          });
+        text.inputEl.addEventListener('blur', () => text.setValue(this.plugin.settings.promptModel));
+      });
+
+    if (this.plugin.settings.selectedProvider === 'xai') {
+      new Setting(containerEl)
+        .setName('Grok 4.3 reasoning')
+        .setDesc('Fast uses low. Legacy non-reasoning, beta and 2-latest use none. Other models use their own defaults.')
+        .addDropdown(dropdown => {
+          effortDropdown = dropdown;
+          dropdown.addOptions({ low: 'low', none: 'none' })
+            .setDisabled(this.plugin.settings.promptModel !== 'grok-4.3')
+            .setValue(this.plugin.settings.grokReasoningEffort || 'low')
+            .onChange(async value => {
+              this.plugin.settings.grokReasoningEffort = value === 'none' ? 'none' : 'low';
+              await this.plugin.saveSettings();
+            });
+        });
+    }
 
     // ==================== Image Generation Section ====================
     new Setting(containerEl).setName('Image generation').setHeading();

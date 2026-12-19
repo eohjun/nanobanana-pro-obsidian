@@ -8,14 +8,17 @@ supports generateContent with imageConfig. Scan all parts for visible
 inline image data in either naming style.
 
 For prompt generation, migrate known IDs only within their provider.
-Google 1.5 and 2.0 suggestions require manual replacement. Use
+Flash 1.5, 2.0 and 2.5 move to 3.5 Flash-Lite. Pro 1.5 and 2.5
+move to [Gemini Helium](https://ai.google.dev/gemini-api/docs/pricing#gemini-helium)
+($1.50/$7.50). This preserves the Pro role and can cost more than
+Google's temporary 2.5 Pro redirect. Omit sampling controls for both.
+Use [Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+($2/$10) for 4o and 4 Turbo. Sol requires reasoning. Use
 [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
-($0.10/$0.50) for 4o, 4o mini and 3.5 Turbo, and
-[Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
-($1/$5 standard) for [4 Turbo](https://developers.openai.com/api/docs/models/gpt-4-turbo).
-Sonnet 4 and 3.5 move to Sonnet 5.5. Haiku 3 moves to Haiku 5.5
-($0.10/$0.50 up to 100K input tokens). Cap Luna input at 260000
-UTF-8 bytes and Haiku at 95000 including the system prompt.
+($0.10/$0.50) for 4o mini and 3.5 Turbo. Sonnet 4 and 3.5 move
+to Sonnet 5.5. Haiku 3 moves to Haiku 5.5 ($0.10/$0.50 up to 100K
+input tokens, then $0.50/$2.50). Regeneration reuses the confirmed
+size, style and cut count. A 2K request stays 2K under a 4K default.
 
 Generation locks before reading a note. Retry is manual even if an old
 autoRetryCount is stored. Regeneration pairs the approved prompt with its
@@ -34,8 +37,6 @@ future vendor prices can vary. No model discovery runs at startup.
   redirects 2.5 Flash to [3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
   ($0.30/$2.50). Use that stable ID directly, send x-goog-api-key and
   [omit deprecated sampling options](https://aistudio.google.com/docs/whats-new-gemini-3.6).
-  The 2.5 Pro redirect has [changing prices](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash)
-  and requires manual reselection.
 - [Claude IDs](https://platform.claude.com/docs/en/about-claude/models/overview)
   and [pricing](https://platform.claude.com/docs/en/about-claude/pricing)
   put Sonnet 5.5 at $2/$10 vs $3/$15 for Sonnet 4 and 4.5.
@@ -44,14 +45,15 @@ future vendor prices can vary. No model discovery runs at startup.
 - [OpenAI migration dates](https://developers.openai.com/api/docs/deprecations),
   [rates](https://developers.openai.com/api/docs/pricing) and
   [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
-  GPT-6 requests use max_completion_tokens with reasoning_effort none.
-  Conservative UTF-8 byte checks on affected defaults leave headroom
-  below long-context rates and can reject some shorter token sequences.
+  Use max_completion_tokens. Only Luna and Terra request reasoning_effort
+  none. Long inputs can incur a higher unit price.
 - [Grok Fast retirement](https://docs.grok.com/developers/migration/may-15-retirement)
-  redirects old IDs at different rates. Keep the stored ID but block Fast
-  before transport. No automatic upgrade to [Grok 4.7](https://docs.grok.com/developers/models)
-  ($2/$6). Explicit selections use the [documented Grok endpoint](https://docs.grok.com/developers/rest-api-reference/inference).
-  Changing a model manually requires reviewing its availability and price.
+  already redirects Fast variants at [4.3 prices](https://docs.grok.com/developers/models/grok-4.3)
+  ($1.25/$2.50). New Grok selections and Fast use low effort. The explicit
+  non-reasoning variant retains none across saves. Grok 4.7 and custom IDs
+  stay selectable. Chat requests use max_completion_tokens.
+  For the older beta and 2-latest options, 4.3 with none is a compatibility
+  choice for non-reasoning text, not a documented vendor redirect.
 
 ## Build verification
 

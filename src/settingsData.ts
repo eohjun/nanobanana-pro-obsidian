@@ -1,4 +1,4 @@
-import { NanoBananaSettings, PROVIDER_CONFIGS } from './types';
+import { AIProvider, NanoBananaSettings, PROVIDER_CONFIGS } from './types';
 
 export const DEFAULT_SETTINGS: NanoBananaSettings = {
   // API Keys
@@ -82,23 +82,43 @@ Design requirements:
 - Make it suitable for educational/professional use
 - Ensure high contrast for readability`;
 
-// Only replace known provider-specific IDs. Keep custom values and unrelated settings intact.
+// Only migrate exact IDs shipped for the selected provider.
+export function resolvePromptModel(provider: AIProvider, id?: string, savedEffort?: 'low' | 'none') {
+  let model = id || PROVIDER_CONFIGS[provider].defaultModel;
+  let effort: 'low' | 'none' | undefined;
+  switch (provider) {
+    case 'google':
+      if (['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash'].includes(model)) model = 'gemini-3.5-flash-lite';
+      if (['gemini-1.5-pro', 'gemini-2.5-pro'].includes(model)) model = 'gemini-helium';
+      break;
+    case 'openai':
+      if (['gpt-4o', 'gpt-4-turbo'].includes(model)) model = 'gpt-6.2-sol';
+      if (['gpt-4o-mini', 'gpt-3.5-turbo'].includes(model)) model = 'gpt-6-luna';
+      break;
+    case 'anthropic':
+      if (['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022'].includes(model)) model = 'claude-sonnet-5-5';
+      if (model === 'claude-3-haiku-20240307') model = 'claude-haiku-5-5';
+      break;
+    case 'xai':
+      if (/^grok-4-(?:1-)?fast(?:-(?:non-)?reasoning)?$/.test(model)) {
+        effort = model.endsWith('-non-reasoning') ? 'none' : 'low';
+        model = 'grok-4.3';
+      } else if (model === 'grok-beta' || model === 'grok-2-latest') {
+        model = 'grok-4.3';
+        effort = 'none';
+      } else if (model === 'grok-4.3') {
+        effort = savedEffort === 'none' ? 'none' : 'low';
+      }
+      break;
+  }
+  return { model, effort };
+}
+
 export function loadModelSettings(saved: Partial<NanoBananaSettings> | null): NanoBananaSettings {
   const settings = { ...DEFAULT_SETTINGS, ...saved };
-  const provider = settings.selectedProvider;
-  const defaults = PROVIDER_CONFIGS[provider];
-  if (!saved?.promptModel ||
-      (provider === 'google' && saved.promptModel === 'gemini-2.5-flash') ||
-      (provider === 'openai' && ['gpt-4o', 'gpt-4o-mini', 'gpt-3.5-turbo'].includes(saved.promptModel)) ||
-      (provider === 'anthropic' && ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022'].includes(saved.promptModel))) {
-    settings.promptModel = defaults.defaultModel;
-  }
-  if (provider === 'openai' && saved?.promptModel === 'gpt-4-turbo') {
-    settings.promptModel = 'gpt-6.1-terra';
-  }
-  if (provider === 'anthropic' && saved?.promptModel === 'claude-3-haiku-20240307') {
-    settings.promptModel = 'claude-haiku-5-5';
-  }
+  const selection = resolvePromptModel(settings.selectedProvider, saved?.promptModel, saved?.grokReasoningEffort);
+  settings.promptModel = selection.model;
+  settings.grokReasoningEffort = selection.effort;
   if (!saved?.imageModel || saved.imageModel === 'gemini-3-pro-image-preview') {
     settings.imageModel = DEFAULT_SETTINGS.imageModel;
   }

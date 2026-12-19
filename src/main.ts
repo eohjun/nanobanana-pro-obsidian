@@ -17,6 +17,7 @@ export default class NanoBananaPlugin extends Plugin {
   private fileService: FileService;
   private driveService: DriveService | null = null;
   private lastPrompt: string = '';
+  private lastImageOptions?: QuickOptionsResult;
   private lastNoteFile: TFile | null = null;
   private isGenerating: boolean = false;
 
@@ -126,7 +127,7 @@ export default class NanoBananaPlugin extends Plugin {
       return;
     }
 
-    const { selectedProvider, promptModel } = this.settings;
+    const { selectedProvider, promptModel, grokReasoningEffort } = this.settings;
     // Get API key for selected provider (needed for prompt generation)
     const providerKey = this.getProviderApiKey();
     if (!providerKey) {
@@ -176,7 +177,8 @@ export default class NanoBananaPlugin extends Plugin {
           noteContent,
           selectedProvider,
           promptModel,
-          providerKey
+          providerKey,
+          grokReasoningEffort
         );
 
         let finalPrompt = promptResult.prompt;
@@ -215,6 +217,7 @@ export default class NanoBananaPlugin extends Plugin {
 
         this.lastNoteFile = noteFile;
         this.lastPrompt = finalPrompt;
+        this.lastImageOptions = { ...quickOptions };
 
         // Step 3: Generate image with selected options
         this.updateProgress(progressModal, {
@@ -348,11 +351,13 @@ export default class NanoBananaPlugin extends Plugin {
         noteContent,
         this.settings.selectedProvider,
         this.settings.promptModel,
-        providerKey
+        providerKey,
+        this.settings.grokReasoningEffort
       );
 
       await navigator.clipboard.writeText(result.prompt);
       this.lastPrompt = result.prompt;
+      this.lastImageOptions = undefined;
       this.lastNoteFile = noteFile;
 
       new Notice('✅ prompt copied to clipboard!');
@@ -398,6 +403,7 @@ export default class NanoBananaPlugin extends Plugin {
         progressModal.open();
       }
 
+      const options = this.lastImageOptions ?? this.settings;
       // Skip to image generation
       this.updateProgress(progressModal, {
         step: 'generating-image',
@@ -409,10 +415,10 @@ export default class NanoBananaPlugin extends Plugin {
         this.lastPrompt,
         this.settings.googleApiKey,
         this.settings.imageModel,
-        this.settings.imageStyle,
+        options.imageStyle,
         this.settings.preferredLanguage,
-        this.settings.imageSize,
-        this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
+        options.imageSize,
+        this.getCartoonCutsNumber(options.cartoonCuts, options.customCartoonCuts)
       );
 
       this.updateProgress(progressModal, {

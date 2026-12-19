@@ -7,7 +7,7 @@ import {
   GenerationErrorClass,
   PROVIDER_CONFIGS
 } from '../types';
-import { SYSTEM_PROMPT } from '../settingsData';
+import { SYSTEM_PROMPT, resolvePromptModel } from '../settingsData';
 
 export class PromptService {
   private static readonly REQUEST_TIMEOUT_MS = 30000;
@@ -34,7 +34,8 @@ export class PromptService {
     noteContent: string,
     provider: AIProvider,
     model: string,
-    apiKey: string
+    apiKey: string,
+    grokReasoningEffort?: 'low' | 'none'
   ): Promise<PromptGenerationResult> {
     if (!apiKey) {
       throw this.createError('INVALID_API_KEY', `${PROVIDER_CONFIGS[provider].name} API key is not configured`);
@@ -45,10 +46,11 @@ export class PromptService {
     }
 
     try {
-      const prompt = await this.callProvider(provider, model, apiKey, noteContent);
+      const selection = resolvePromptModel(provider, model, grokReasoningEffort);
+      const prompt = await this.callProvider(provider, selection.model, apiKey, noteContent, selection.effort);
       return {
         prompt,
-        model,
+        model: selection.model,
         provider
       };
     } catch (error) {
@@ -63,7 +65,8 @@ export class PromptService {
     provider: AIProvider,
     model: string,
     apiKey: string,
-    content: string
+    content: string,
+    effort?: 'low' | 'none'
   ): Promise<string> {
     switch (provider) {
       case 'openai':
@@ -73,7 +76,7 @@ export class PromptService {
       case 'anthropic':
         return this.callAnthropic(model, apiKey, content);
       case 'xai':
-        return this.callXAI(model, apiKey, content);
+        return this.callXAI(model, apiKey, content, effort);
       default: {
         const unknownProvider: never = provider;
         throw this.createError('UNKNOWN', `Unknown provider: ${String(unknownProvider)}`);
@@ -82,9 +85,6 @@ export class PromptService {
   }
 
   private async callOpenAI(model: string, apiKey: string, content: string): Promise<string> {
-    if (model === 'gpt-6-luna' && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 260000) {
-      throw this.createError('GENERATION_FAILED', 'Shorten this note to avoid long-context pricing.');
-    }
     let response;
     try {
       response = await this.withTimeout(requestUrl({
@@ -101,7 +101,7 @@ export class PromptService {
             { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
           ],
           ...(/^gpt-[56](?:[.-]|$)/.test(model)
-            ? { max_completion_tokens: 1000, ...(/^gpt-6/.test(model) && { reasoning_effort: 'none' }) }
+            ? { max_completion_tokens: 1000, ...(['gpt-6-luna', 'gpt-6.1-terra'].includes(model) && { reasoning_effort: 'none' }) }
             : { max_tokens: 1000, temperature: 0.7 })
         })
       }));
@@ -126,9 +126,6 @@ export class PromptService {
   }
 
   private async callGoogle(model: string, apiKey: string, content: string): Promise<string> {
-    if (['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-pro'].includes(model.trim())) {
-      throw this.createError('GENERATION_FAILED', 'Legacy Gemini model. Review current pricing and choose a replacement in settings.');
-    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
     let response;
@@ -152,7 +149,7 @@ export class PromptService {
             }]
           }],
           generationConfig: {
-            ...(!model.startsWith('gemini-3') && { temperature: 0.7 }),
+            ...(!model.startsWith('gemini-3') && model !== 'gemini-helium' && { temperature: 0.7 }),
             maxOutputTokens: 8192
           },
           safetySettings: [
@@ -184,9 +181,6 @@ export class PromptService {
   }
 
   private async callAnthropic(model: string, apiKey: string, content: string): Promise<string> {
-    if (model === 'claude-haiku-5-5' && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 95000) {
-      throw this.createError('GENERATION_FAILED', 'Shorten this note to avoid long-context pricing.');
-    }
     let response;
     try {
       response = await this.withTimeout(requestUrl({
@@ -227,10 +221,7 @@ export class PromptService {
     return text;
   }
 
-  private async callXAI(model: string, apiKey: string, content: string): Promise<string> {
-    if (!model.trim() || /^grok-(?:4-(?:1-)?fast|beta|2-latest)/i.test(model.trim())) {
-      throw this.createError('GENERATION_FAILED', 'Grok Fast retired. Review pricing and enter a current model in settings.');
-    }
+  private async callXAI(model: string, apiKey: string, content: string, effort?: 'low' | 'none'): Promise<string> {
     const response = await this.withTimeout(requestUrl({
       url: PROVIDER_CONFIGS.xai.endpoint,
       method: 'POST',
@@ -241,7 +232,8 @@ export class PromptService {
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: `Create an image prompt for the following content:\n\n${content}` }
         ],
-        max_tokens: 1000
+        max_completion_tokens: 1000,
+        ...(effort && { reasoning_effort: effort })
       })
     }));
     if (response.status !== 200) throw this.handleHttpError(response.status, response.text, 'xai');

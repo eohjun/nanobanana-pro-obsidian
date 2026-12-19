@@ -53,14 +53,14 @@ var PROVIDER_CONFIGS = {
   openai: {
     name: "OpenAI",
     endpoint: "https://api.openai.com/v1/chat/completions",
-    defaultModel: "gpt-6-luna",
-    models: ["gpt-6-luna", "gpt-6.1-terra"]
+    defaultModel: "gpt-6.2-sol",
+    models: ["gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra"]
   },
   google: {
     name: "Google Gemini",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
     defaultModel: "gemini-3.5-flash-lite",
-    models: ["gemini-3.5-flash-lite"]
+    models: ["gemini-3.5-flash-lite", "gemini-helium"]
   },
   anthropic: {
     name: "Anthropic",
@@ -71,8 +71,8 @@ var PROVIDER_CONFIGS = {
   xai: {
     name: "xAI",
     endpoint: "https://api.grok.com/v1/chat/completions",
-    defaultModel: "",
-    models: ["grok-4.7"]
+    defaultModel: "grok-4.3",
+    models: ["grok-4.3", "grok-4.7"]
   }
 };
 var IMAGE_STYLES = {
@@ -159,19 +159,41 @@ Design requirements:
 - Include visual representations of data/concepts where applicable
 - Make it suitable for educational/professional use
 - Ensure high contrast for readability`;
+function resolvePromptModel(provider, id, savedEffort) {
+  let model = id || PROVIDER_CONFIGS[provider].defaultModel;
+  let effort;
+  switch (provider) {
+    case "google":
+      if (["gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash"].includes(model)) model = "gemini-3.5-flash-lite";
+      if (["gemini-1.5-pro", "gemini-2.5-pro"].includes(model)) model = "gemini-helium";
+      break;
+    case "openai":
+      if (["gpt-4o", "gpt-4-turbo"].includes(model)) model = "gpt-6.2-sol";
+      if (["gpt-4o-mini", "gpt-3.5-turbo"].includes(model)) model = "gpt-6-luna";
+      break;
+    case "anthropic":
+      if (["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"].includes(model)) model = "claude-sonnet-5-5";
+      if (model === "claude-3-haiku-20240307") model = "claude-haiku-5-5";
+      break;
+    case "xai":
+      if (/^grok-4-(?:1-)?fast(?:-(?:non-)?reasoning)?$/.test(model)) {
+        effort = model.endsWith("-non-reasoning") ? "none" : "low";
+        model = "grok-4.3";
+      } else if (model === "grok-beta" || model === "grok-2-latest") {
+        model = "grok-4.3";
+        effort = "none";
+      } else if (model === "grok-4.3") {
+        effort = savedEffort === "none" ? "none" : "low";
+      }
+      break;
+  }
+  return { model, effort };
+}
 function loadModelSettings(saved) {
   const settings = { ...DEFAULT_SETTINGS, ...saved };
-  const provider = settings.selectedProvider;
-  const defaults = PROVIDER_CONFIGS[provider];
-  if (!(saved == null ? void 0 : saved.promptModel) || provider === "google" && saved.promptModel === "gemini-2.5-flash" || provider === "openai" && ["gpt-4o", "gpt-4o-mini", "gpt-3.5-turbo"].includes(saved.promptModel) || provider === "anthropic" && ["claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022"].includes(saved.promptModel)) {
-    settings.promptModel = defaults.defaultModel;
-  }
-  if (provider === "openai" && (saved == null ? void 0 : saved.promptModel) === "gpt-4-turbo") {
-    settings.promptModel = "gpt-6.1-terra";
-  }
-  if (provider === "anthropic" && (saved == null ? void 0 : saved.promptModel) === "claude-3-haiku-20240307") {
-    settings.promptModel = "claude-haiku-5-5";
-  }
+  const selection = resolvePromptModel(settings.selectedProvider, saved == null ? void 0 : saved.promptModel, saved == null ? void 0 : saved.grokReasoningEffort);
+  settings.promptModel = selection.model;
+  settings.grokReasoningEffort = selection.effort;
   if (!(saved == null ? void 0 : saved.imageModel) || saved.imageModel === "gemini-3-pro-image-preview") {
     settings.imageModel = DEFAULT_SETTINGS.imageModel;
   }
@@ -344,18 +366,34 @@ var NanoBananaSettingTab = class extends import_obsidian.PluginSettingTab {
         "xai": "xAI (Grok)"
       }).setValue(this.plugin.settings.selectedProvider).onChange(async (value) => {
         this.plugin.settings.selectedProvider = value;
-        this.plugin.settings.promptModel = PROVIDER_CONFIGS[value].defaultModel;
+        const selection = resolvePromptModel(value);
+        this.plugin.settings.promptModel = selection.model;
+        this.plugin.settings.grokReasoningEffort = selection.effort;
         await this.plugin.saveSettings();
         this.display();
       })
     );
     const providerConfig = PROVIDER_CONFIGS[this.plugin.settings.selectedProvider];
-    new import_obsidian.Setting(containerEl).setName("Prompt model").setDesc(this.plugin.settings.selectedProvider === "xai" ? "Grok Fast retired. Check pricing and explicitly enter a model such as grok-4.7." : `Model to use for prompt generation. Suggestions: ${providerConfig.models.join(", ")}`).addText(
-      (text) => text.setPlaceholder(providerConfig.defaultModel).setValue(this.plugin.settings.promptModel).onChange(async (value) => {
-        this.plugin.settings.promptModel = value;
+    let effortDropdown;
+    new import_obsidian.Setting(containerEl).setName("Prompt model").setDesc(`Suggestions: ${providerConfig.models.join(", ")}. Rates per million input/output tokens: Sol $2/$10 (reasoning required), Helium $1.50/$7.50, Grok 4.3 $1.25/$2.50. Long inputs can cost more.`).addText((text) => {
+      text.setPlaceholder(providerConfig.defaultModel).setValue(this.plugin.settings.promptModel).onChange(async (value) => {
+        const selection = resolvePromptModel(this.plugin.settings.selectedProvider, value.trim(), this.plugin.settings.grokReasoningEffort);
+        this.plugin.settings.promptModel = selection.model;
+        this.plugin.settings.grokReasoningEffort = selection.effort;
+        effortDropdown == null ? void 0 : effortDropdown.setValue(selection.effort || "low").setDisabled(!selection.effort);
         await this.plugin.saveSettings();
-      })
-    );
+      });
+      text.inputEl.addEventListener("blur", () => text.setValue(this.plugin.settings.promptModel));
+    });
+    if (this.plugin.settings.selectedProvider === "xai") {
+      new import_obsidian.Setting(containerEl).setName("Grok 4.3 reasoning").setDesc("Fast uses low. Legacy non-reasoning, beta and 2-latest use none. Other models use their own defaults.").addDropdown((dropdown) => {
+        effortDropdown = dropdown;
+        dropdown.addOptions({ low: "low", none: "none" }).setDisabled(this.plugin.settings.promptModel !== "grok-4.3").setValue(this.plugin.settings.grokReasoningEffort || "low").onChange(async (value) => {
+          this.plugin.settings.grokReasoningEffort = value === "none" ? "none" : "low";
+          await this.plugin.saveSettings();
+        });
+      });
+    }
     new import_obsidian.Setting(containerEl).setName("Image generation").setHeading();
     new import_obsidian.Setting(containerEl).setName("Image model").setDesc("Google Gemini model for image generation. Must support image output.").addText(
       (text) => text.setPlaceholder("gemini-3-pro-image").setValue(this.plugin.settings.imageModel).onChange(async (value) => {
@@ -578,7 +616,7 @@ var _PromptService = class _PromptService {
   /**
    * Generate an image prompt from note content using the specified AI provider
    */
-  async generatePrompt(noteContent, provider, model, apiKey) {
+  async generatePrompt(noteContent, provider, model, apiKey, grokReasoningEffort) {
     if (!apiKey) {
       throw this.createError("INVALID_API_KEY", `${PROVIDER_CONFIGS[provider].name} API key is not configured`);
     }
@@ -586,10 +624,11 @@ var _PromptService = class _PromptService {
       throw this.createError("NO_CONTENT", "Note content is empty");
     }
     try {
-      const prompt = await this.callProvider(provider, model, apiKey, noteContent);
+      const selection = resolvePromptModel(provider, model, grokReasoningEffort);
+      const prompt = await this.callProvider(provider, selection.model, apiKey, noteContent, selection.effort);
       return {
         prompt,
-        model,
+        model: selection.model,
         provider
       };
     } catch (error) {
@@ -599,7 +638,7 @@ var _PromptService = class _PromptService {
       throw this.handleApiError(error, provider);
     }
   }
-  async callProvider(provider, model, apiKey, content) {
+  async callProvider(provider, model, apiKey, content, effort) {
     switch (provider) {
       case "openai":
         return this.callOpenAI(model, apiKey, content);
@@ -608,7 +647,7 @@ var _PromptService = class _PromptService {
       case "anthropic":
         return this.callAnthropic(model, apiKey, content);
       case "xai":
-        return this.callXAI(model, apiKey, content);
+        return this.callXAI(model, apiKey, content, effort);
       default: {
         const unknownProvider = provider;
         throw this.createError("UNKNOWN", `Unknown provider: ${String(unknownProvider)}`);
@@ -617,9 +656,6 @@ var _PromptService = class _PromptService {
   }
   async callOpenAI(model, apiKey, content) {
     var _a, _b, _c, _d;
-    if (model === "gpt-6-luna" && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 26e4) {
-      throw this.createError("GENERATION_FAILED", "Shorten this note to avoid long-context pricing.");
-    }
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
@@ -637,7 +673,7 @@ var _PromptService = class _PromptService {
 
 ${content}` }
           ],
-          .../^gpt-[56](?:[.-]|$)/.test(model) ? { max_completion_tokens: 1e3, .../^gpt-6/.test(model) && { reasoning_effort: "none" } } : { max_tokens: 1e3, temperature: 0.7 }
+          .../^gpt-[56](?:[.-]|$)/.test(model) ? { max_completion_tokens: 1e3, ...["gpt-6-luna", "gpt-6.1-terra"].includes(model) && { reasoning_effort: "none" } } : { max_tokens: 1e3, temperature: 0.7 }
         })
       }));
     } catch (reqError) {
@@ -659,9 +695,6 @@ ${content}` }
   }
   async callGoogle(model, apiKey, content) {
     var _a, _b, _c, _d;
-    if (["gemini-1.5-flash", "gemini-1.5-pro", "gemini-2.0-flash", "gemini-2.5-pro"].includes(model.trim())) {
-      throw this.createError("GENERATION_FAILED", "Legacy Gemini model. Review current pricing and choose a replacement in settings.");
-    }
     const url2 = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     let response;
     try {
@@ -686,7 +719,7 @@ ${content}`
             }]
           }],
           generationConfig: {
-            ...!model.startsWith("gemini-3") && { temperature: 0.7 },
+            ...!model.startsWith("gemini-3") && model !== "gemini-helium" && { temperature: 0.7 },
             maxOutputTokens: 8192
           },
           safetySettings: [
@@ -715,9 +748,6 @@ ${content}`
   }
   async callAnthropic(model, apiKey, content) {
     var _a;
-    if (model === "claude-haiku-5-5" && new TextEncoder().encode(SYSTEM_PROMPT + content).length > 95e3) {
-      throw this.createError("GENERATION_FAILED", "Shorten this note to avoid long-context pricing.");
-    }
     let response;
     try {
       response = await this.withTimeout((0, import_obsidian2.requestUrl)({
@@ -757,11 +787,8 @@ ${content}` }
     if (!text) throw this.createError("GENERATION_FAILED", "Claude returned no visible text.");
     return text;
   }
-  async callXAI(model, apiKey, content) {
+  async callXAI(model, apiKey, content, effort) {
     var _a, _b, _c, _d;
-    if (!model.trim() || /^grok-(?:4-(?:1-)?fast|beta|2-latest)/i.test(model.trim())) {
-      throw this.createError("GENERATION_FAILED", "Grok Fast retired. Review pricing and enter a current model in settings.");
-    }
     const response = await this.withTimeout((0, import_obsidian2.requestUrl)({
       url: PROVIDER_CONFIGS.xai.endpoint,
       method: "POST",
@@ -774,7 +801,8 @@ ${content}` }
 
 ${content}` }
         ],
-        max_tokens: 1e3
+        max_completion_tokens: 1e3,
+        ...effort && { reasoning_effort: effort }
       })
     }));
     if (response.status !== 200) throw this.handleHttpError(response.status, response.text, "xai");
@@ -2444,7 +2472,7 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
       new import_obsidian9.Notice("Note is empty. Please add some content first.");
       return;
     }
-    const { selectedProvider, promptModel } = this.settings;
+    const { selectedProvider, promptModel, grokReasoningEffort } = this.settings;
     const providerKey = this.getProviderApiKey();
     if (!providerKey) {
       new import_obsidian9.Notice(`${this.settings.selectedProvider} API key is not configured. Please check settings.`);
@@ -2479,7 +2507,8 @@ var NanoBananaPlugin = class extends import_obsidian9.Plugin {
           noteContent,
           selectedProvider,
           promptModel,
-          providerKey
+          providerKey,
+          grokReasoningEffort
         );
         let finalPrompt = promptResult.prompt;
         if (this.settings.customPromptPrefix) {
@@ -2508,6 +2537,7 @@ ${finalPrompt}`;
         }
         this.lastNoteFile = noteFile;
         this.lastPrompt = finalPrompt;
+        this.lastImageOptions = { ...quickOptions };
         this.updateProgress(progressModal, {
           step: "generating-image",
           progress: 50,
@@ -2614,10 +2644,12 @@ ${finalPrompt}`;
         noteContent,
         this.settings.selectedProvider,
         this.settings.promptModel,
-        providerKey
+        providerKey,
+        this.settings.grokReasoningEffort
       );
       await navigator.clipboard.writeText(result.prompt);
       this.lastPrompt = result.prompt;
+      this.lastImageOptions = void 0;
       this.lastNoteFile = noteFile;
       new import_obsidian9.Notice("\u2705 prompt copied to clipboard!");
     } catch (error) {
@@ -2629,6 +2661,7 @@ ${finalPrompt}`;
    * Regenerate using the last prompt
    */
   async regenerateLastPoster() {
+    var _a;
     if (!this.lastPrompt) {
       new import_obsidian9.Notice("No previous generation found. Please generate a poster first.");
       return;
@@ -2653,6 +2686,7 @@ ${finalPrompt}`;
         progressModal = new ProgressModal(this.app, this.settings.preferredLanguage, this.settings.storageMode);
         progressModal.open();
       }
+      const options = (_a = this.lastImageOptions) != null ? _a : this.settings;
       this.updateProgress(progressModal, {
         step: "generating-image",
         progress: 40,
@@ -2662,10 +2696,10 @@ ${finalPrompt}`;
         this.lastPrompt,
         this.settings.googleApiKey,
         this.settings.imageModel,
-        this.settings.imageStyle,
+        options.imageStyle,
         this.settings.preferredLanguage,
-        this.settings.imageSize,
-        this.getCartoonCutsNumber(this.settings.cartoonCuts, this.settings.customCartoonCuts)
+        options.imageSize,
+        this.getCartoonCutsNumber(options.cartoonCuts, options.customCartoonCuts)
       );
       this.updateProgress(progressModal, {
         step: "saving",

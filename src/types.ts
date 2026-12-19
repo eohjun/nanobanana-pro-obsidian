@@ -22,6 +22,7 @@ export interface NanoBananaSettings {
   // Prompt Generation
   selectedProvider: AIProvider;
   promptModel: string;
+  grokReasoningEffort?: 'low' | 'none';
 
   // Image Generation
   imageModel: string;
@@ -188,14 +189,14 @@ export const PROVIDER_CONFIGS: Record<AIProvider, ProviderConfig> = {
   openai: {
     name: 'OpenAI',
     endpoint: 'https://api.openai.com/v1/chat/completions',
-    defaultModel: 'gpt-6-luna',
-    models: ['gpt-6-luna', 'gpt-6.1-terra']
+    defaultModel: 'gpt-6.2-sol',
+    models: ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-6.1-terra']
   },
   google: {
     name: 'Google Gemini',
     endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
     defaultModel: 'gemini-3.5-flash-lite',
-    models: ['gemini-3.5-flash-lite']
+    models: ['gemini-3.5-flash-lite', 'gemini-helium']
   },
   anthropic: {
     name: 'Anthropic',
@@ -206,8 +207,8 @@ export const PROVIDER_CONFIGS: Record<AIProvider, ProviderConfig> = {
   xai: {
     name: 'xAI',
     endpoint: 'https://api.grok.com/v1/chat/completions',
-    defaultModel: '',
-    models: ['grok-4.7']
+    defaultModel: 'grok-4.3',
+    models: ['grok-4.3', 'grok-4.7']
   }
 };
 
